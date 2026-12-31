@@ -13,9 +13,14 @@ CHECK_INBOX="$PLUGIN_DIR/scripts/check-inbox.sh"
 CREATE_PROJ="$PLUGIN_DIR/scripts/project-create.sh"
 JOIN="$PLUGIN_DIR/scripts/project-join.sh"
 
+# Stops inbox watchers and heartbeat daemons under <dir>. A live daemon writes
+# every HEARTBEAT_INTERVAL, which breaks the "nothing written" snapshots and can
+# make the final rm -rf fail. SIGKILL so the daemon's EXIT trap does not run.
+# Matched by command line: the daemon may not have written its pid file yet.
 kill_watchers() {
   local dir="$1"
-  for pidfile in "$dir"/projects/*/sessions/*/watcher.pid; do
+  pkill -KILL -f -- "heartbeat-daemon\.sh $dir/" 2>/dev/null || true
+  for pidfile in "$dir"/projects/*/sessions/*/watcher.pid "$dir"/*/bridge/projects/*/sessions/*/watcher.pid; do
     [ -f "$pidfile" ] || continue
     local pid
     pid=$(cat "$pidfile" 2>/dev/null || true)
@@ -24,7 +29,7 @@ kill_watchers() {
 }
 
 TEST_TMPDIR=$(mktemp -d)
-trap 'kill_watchers "$TEST_TMPDIR/bridge" 2>/dev/null; rm -rf "$TEST_TMPDIR"' EXIT
+trap 'kill_watchers "$TEST_TMPDIR" 2>/dev/null; rm -rf "$TEST_TMPDIR"' EXIT
 
 echo "=== test-check-inbox-host-matrix.sh ==="
 
