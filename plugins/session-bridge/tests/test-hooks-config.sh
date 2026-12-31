@@ -55,10 +55,28 @@ EVENTS=$(jq -r '.hooks | keys_unsorted | join(" ")' "$CODEX_HOOKS" 2>/dev/null |
 assert_eq "codex hooks: event set" \
   "SessionStart UserPromptSubmit PostToolUse Stop PreCompact SessionEnd" "$EVENTS"
 
-TABLE=$(jq -r '
-  .hooks | to_entries[] | .key as $event | .value[] | (.matcher // "-") as $matcher | .hooks[]
-  | "\($event) \($matcher) \(.command | sub("^.*/scripts/"; "") | sub("\""; ""))"
-' "$CODEX_HOOKS" 2>/dev/null || echo "")
+# handler_table <file> — one "<event> <matcher|-> <script> [args]" line per handler.
+handler_table() {
+  jq -r '
+    .hooks | to_entries[] | .key as $event | .value[]
+    | (if (.matcher // "") == "" then "-" else .matcher end) as $matcher | .hooks[]
+    | "\($event) \($matcher) \(.command | sub("^.*/scripts/"; "") | sub("\""; ""))"
+  ' "$1" 2>/dev/null || true
+}
+
+CLAUDE_EXPECTED_TABLE='SessionStart - auto-join.sh
+SessionStart - check-inbox.sh --drain
+UserPromptSubmit - clear-compacting.sh
+UserPromptSubmit - check-inbox.sh
+PostToolUse - check-inbox.sh --rate-limited
+Stop - check-inbox.sh --stop-hook
+SessionEnd - close-session.sh
+PreCompact - pre-compact.sh
+PreCompact - check-inbox.sh --summary-only'
+assert_eq "claude-code hooks: matchers, scripts, args and order" \
+  "$CLAUDE_EXPECTED_TABLE" "$(handler_table "$CLAUDE_HOOKS")"
+
+TABLE=$(handler_table "$CODEX_HOOKS")
 EXPECTED_TABLE='SessionStart startup|resume|clear|compact auto-join.sh
 SessionStart startup|resume|clear|compact check-inbox.sh --drain
 SessionStart ^compact$ clear-compacting.sh
@@ -105,7 +123,7 @@ while IFS= read -r CMD; do
   LABEL="non-bridge #$N ${SHORT/\"/}"
 
   RC=0
-  OUT=$(cd "$CASE_DIR/unrelated" && env -u BRIDGE_SESSION_ID -u BRIDGE_HOST -u PROJECT_DIR -u STALE_CONV_DAYS \
+  OUT=$(cd "$CASE_DIR/unrelated" && env -u BRIDGE_SESSION_ID -u BRIDGE_HOST -u PROJECT_DIR -u STALE_CONV_DAYS -u CLAUDE_ENV_FILE \
     HOME="$CASE_DIR/home" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" BRIDGE_DIR="$CASE_DIR/bridge" \
     bash -c "$CMD" </dev/null 2>/dev/null) || RC=$?
 

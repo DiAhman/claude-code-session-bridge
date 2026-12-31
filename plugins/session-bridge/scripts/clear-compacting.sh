@@ -3,12 +3,15 @@
 # If this session's lifecycle is 'compacting', flip back to 'normal' — compaction
 # is finished by the time the user submits the next prompt.
 # MUST always exit 0 — a failure here would block the user's prompt.
-# Env: BRIDGE_SESSION_ID (optional — silently no-op if unset),
+# Env: BRIDGE_SESSION_ID (optional — else read from
+#      ${PROJECT_DIR:-.}/.claude/bridge-session; silent no-op if neither),
 #      BRIDGE_DIR (default ~/.claude/session-bridge)
 set -euo pipefail
 
 _clear_compacting_main() {
-  [ -n "${BRIDGE_SESSION_ID:-}" ] || return 0
+  # Same resolution as check-inbox.sh: only Claude Code can export the env var.
+  local SID="${BRIDGE_SESSION_ID:-$(cat "${PROJECT_DIR:-.}/.claude/bridge-session" 2>/dev/null || echo "")}"
+  [ -n "$SID" ] || return 0
 
   local BRIDGE_DIR_LOCAL="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
   local SCRIPT_DIR_LOCAL
@@ -20,7 +23,7 @@ _clear_compacting_main() {
   source "$SCRIPT_DIR_LOCAL/lib/stale-check.sh" 2>/dev/null || return 0
 
   local SDIR
-  SDIR=$(BRIDGE_DIR="$BRIDGE_DIR_LOCAL" resolve_session_dir "$BRIDGE_SESSION_ID")
+  SDIR=$(BRIDGE_DIR="$BRIDGE_DIR_LOCAL" resolve_session_dir "$SID")
   [ -n "$SDIR" ] && [ -f "$SDIR/manifest.json" ] || return 0
 
   local LC

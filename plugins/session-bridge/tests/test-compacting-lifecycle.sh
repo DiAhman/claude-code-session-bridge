@@ -167,4 +167,58 @@ fi
 SR_MSG_ID="$STDOUT5"
 assert_file_exists "session-removed still delivered to target inbox" "$TARGET_DIR/inbox/$SR_MSG_ID.json"
 
+# --- Tests 13-15: session ID resolution without BRIDGE_SESSION_ID ---
+# Codex (and Devin) hooks have no CLAUDE_ENV_FILE, so the hooks must fall back
+# to <project>/.claude/bridge-session, the same way check-inbox.sh does.
+
+# run_hook <cwd> <script> [VAR=value...] — sets RC and OUT (stdout+stderr).
+run_hook() {
+  local CWD="$1" SCRIPT="$2"
+  shift 2
+  RC=0
+  OUT=$(cd "$CWD" && env -u BRIDGE_SESSION_ID -u PROJECT_DIR -u CLAUDE_ENV_FILE \
+    BRIDGE_DIR="$BRIDGE_DIR" "$@" bash "$SCRIPT" 2>&1) || RC=$?
+}
+
+echo ""
+echo "Test 13: env unset, bridge-session file present"
+SID3="eee555"
+SDIR3=$(setup_project_session "$BRIDGE_DIR" "proj-pc" "$SID3" "specialist" "Spec Three")
+FILE_PROJ="$TEST_TMPDIR/file-proj"
+mkdir -p "$FILE_PROJ/.claude" "$TEST_TMPDIR/elsewhere"
+printf '%s\n' "$SID3" > "$FILE_PROJ/.claude/bridge-session"
+
+run_hook "$FILE_PROJ" "$PRE_COMPACT"
+assert_json_field "cwd file: pre-compact sets compacting" "$SDIR3/manifest.json" '.lifecycle' "compacting"
+assert_eq "cwd file: pre-compact silent, exit 0" "0:" "$RC:$OUT"
+run_hook "$FILE_PROJ" "$CLEAR_COMPACTING"
+assert_json_field "cwd file: clear-compacting resets to normal" "$SDIR3/manifest.json" '.lifecycle' "normal"
+assert_eq "cwd file: clear-compacting silent, exit 0" "0:" "$RC:$OUT"
+
+run_hook "$TEST_TMPDIR/elsewhere" "$PRE_COMPACT" PROJECT_DIR="$FILE_PROJ"
+assert_json_field "PROJECT_DIR file: pre-compact sets compacting" "$SDIR3/manifest.json" '.lifecycle' "compacting"
+run_hook "$TEST_TMPDIR/elsewhere" "$CLEAR_COMPACTING" PROJECT_DIR="$FILE_PROJ"
+assert_json_field "PROJECT_DIR file: clear-compacting resets to normal" "$SDIR3/manifest.json" '.lifecycle' "normal"
+
+echo ""
+echo "Test 14: env unset, no bridge-session file"
+BEFORE=$(cat "$SDIR3/manifest.json")
+for HOOK in "$PRE_COMPACT" "$CLEAR_COMPACTING"; do
+  run_hook "$TEST_TMPDIR/elsewhere" "$HOOK"
+  assert_eq "no file: $(basename "$HOOK") silent, exit 0" "0:" "$RC:$OUT"
+done
+assert_eq "no file: manifest untouched" "$BEFORE" "$(cat "$SDIR3/manifest.json")"
+
+echo ""
+echo "Test 15: env set wins over the bridge-session file"
+SID4="fff666"
+SDIR4=$(setup_project_session "$BRIDGE_DIR" "proj-pc" "$SID4" "specialist" "Spec Four")
+run_hook "$FILE_PROJ" "$PRE_COMPACT" BRIDGE_SESSION_ID="$SID4"
+assert_json_field "env set: env session is compacting" "$SDIR4/manifest.json" '.lifecycle' "compacting"
+assert_json_field "env set: file session untouched" "$SDIR3/manifest.json" '.lifecycle' "normal"
+run_hook "$FILE_PROJ" "$PRE_COMPACT"
+run_hook "$FILE_PROJ" "$CLEAR_COMPACTING" BRIDGE_SESSION_ID="$SID4"
+assert_json_field "env set: env session cleared" "$SDIR4/manifest.json" '.lifecycle' "normal"
+assert_json_field "env set: file session still compacting" "$SDIR3/manifest.json" '.lifecycle' "compacting"
+
 print_results
