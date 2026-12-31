@@ -3,6 +3,6 @@
   "suppressOutput": false,
   "hookSpecificOutput": {
     "hookEventName": "SessionStart",
-    "additionalContext": "=== CLAUDE BRIDGE: 1 pre-queued message(s) — respond BEFORE launching /bridge standby ===\nThese messages were waiting when this session resumed.\n--- Message for 'pcm' (me0001) from 'peer' (peer01) [query] ---\nMessage ID: msg-golden000001\nConversation: conv-fixed01\nContent: Post-compact body \"q\" café\n\nTo respond: BRIDGE_SESSION_ID=me0001 bash \"@SCRIPTS@/send-message.sh\" peer01 response \"Your answer\" --reply-to msg-golden000001 --conversation conv-fixed01\n\n=== END BRIDGE ==="
+    "additionalContext": "=== CLAUDE BRIDGE: 1 pre-queued message(s) — respond BEFORE launching /bridge standby ===\nThese messages were waiting when this session resumed.\n--- Message for 'pcm' (me0001) from 'peer' (peer01) [query] ---\nMessage ID: msg-golden000001\nConversation: conv-fixed01\nContent: Post-compact body \"q\" café\n\nTo respond: BRIDGE_SESSION_ID=me0001 bash \"@SCRIPTS@/send-message.sh\" peer01 response \"Your answer\" --reply-to msg-golden000001 --conversation conv-fixed01\n\nBridge scripts: \"@SCRIPTS@\"\n=== END BRIDGE ==="
   }
 }

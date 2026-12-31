@@ -7,6 +7,8 @@ description: Activates when a bridge session is active. Teaches the agent to par
 
 You are connected to other Claude Code sessions via the Claude Bridge plugin. This skill defines how you communicate, coordinate, and collaborate with peer agents in a project-scoped bridge ecosystem.
 
+**Script paths:** on Claude Code, run the bridge scripts from `${CLAUDE_PLUGIN_ROOT}/scripts/`. On other hosts (Codex, Devin), wherever a command shows `${CLAUDE_PLUGIN_ROOT}/scripts/`, substitute the path from the `Bridge scripts:` line in the injected bridge context.
+
 ## Session Lifecycle
 
 Every session follows this lifecycle:

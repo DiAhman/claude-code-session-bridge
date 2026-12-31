@@ -99,7 +99,7 @@ assert_eq "codex hooks: handlers carry only type and command" "command type" "$E
 WANT_VERSION=$(jq -r '.version' "$CLAUDE_MANIFEST")
 assert_json_field "codex manifest: name" "$CODEX_MANIFEST" '.name' "session-bridge"
 assert_json_field "codex manifest: version matches Claude manifest" "$CODEX_MANIFEST" '.version' "$WANT_VERSION"
-assert_json_field "codex manifest: skills dir" "$CODEX_MANIFEST" '.skills' "./skills/"
+assert_json_field "codex manifest: skills dir" "$CODEX_MANIFEST" '.skills' "./skills-portable/"
 HOOKS_REL=$(jq -r '.hooks // ""' "$CODEX_MANIFEST" 2>/dev/null || echo "")
 assert_file_exists "codex manifest: hooks points to an existing file" "$PLUGIN_DIR/${HOOKS_REL:-missing}"
 

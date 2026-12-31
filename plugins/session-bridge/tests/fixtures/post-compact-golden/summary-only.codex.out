@@ -9,4 +9,5 @@ Active conversations:
 - conv-fixed01: Fixture thread [waiting]
 
 To send messages, use Bash: bash "@SCRIPTS@/send-message.sh" <peer-id> <type> "<content>" [in-reply-to]
+Bridge scripts: "@SCRIPTS@"
 === END BRIDGE ===

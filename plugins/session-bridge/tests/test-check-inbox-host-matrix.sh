@@ -127,4 +127,46 @@ assert_eq "codex stop cap: exit 0" "0" "$RC"
 assert_json_field "codex stop cap: message still pending in inbox/" "$INBOX_DIR/$MSG_ID.json" ".status" "pending"
 assert_eq "codex stop cap: not delivered" "false" "$([ -f "$INBOX_DIR/.delivered/$MSG_ID.json" ] && echo true || echo false)"
 
+# --- "Bridge scripts:" line: codex/devin only, on --drain and summaries ---
+# The model's shell there has no CLAUDE_PLUGIN_ROOT, so the path is injected.
+
+# context_of <output> — the model-facing text, from hook JSON or bare stdout.
+context_of() {
+  jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$1" 2>/dev/null || printf '%s\n' "$1"
+}
+
+# check_scripts_line <label> <host|-> <text>
+check_scripts_line() {
+  local label="$1" host="$2" text="$3" line dir
+  assert_contains "$label: has a bridge block" "=== END BRIDGE ===" "$text"
+  line=$(grep -B1 -x '=== END BRIDGE ===' <<<"$text" | head -1 || true)
+  case "$host" in
+    codex|devin)
+      dir=$(sed -n 's/^Bridge scripts: "\(.*\)"$/\1/p' <<<"$line")
+      assert_eq "$label: Bridge scripts line precedes END BRIDGE" "$PLUGIN_DIR/scripts" "$dir"
+      assert_dir_exists "$label: injected dir exists" "$dir"
+      ;;
+    *)
+      assert_eq "$label: no Bridge scripts line" "0" "$(grep -c 'Bridge scripts:' <<<"$text" || true)"
+      ;;
+  esac
+}
+
+for H in - claude-code codex devin; do
+  HN="$H"; [ "$H" = "-" ] && HN=unset
+  echo ""
+  echo "Test: ${HN}_bridge_scripts_line"
+  IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture "line-$HN")"
+  HOSTENV=(env -u BRIDGE_HOST)
+  [ "$H" != "-" ] && HOSTENV=(env BRIDGE_HOST="$H")
+  run_inbox() {
+    "${HOSTENV[@]}" BRIDGE_DIR="$BRIDGE" PROJECT_DIR="$PROJ_B" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX" "$@"
+  }
+  BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" query "$BODY" > /dev/null
+  check_scripts_line "$HN drain" "$H" "$(context_of "$(run_inbox --drain)")"
+  check_scripts_line "$HN summary-only" "$H" "$(context_of "$(run_inbox --summary-only)")"
+  run_inbox --mark-post-compact
+  check_scripts_line "$HN post-compact" "$H" "$(context_of "$(run_inbox)")"
+done
+
 print_results

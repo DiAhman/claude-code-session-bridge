@@ -17,6 +17,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NL=$'\n'  # line break for the injected bridge text; message content is never escape-expanded
 source "$SCRIPT_DIR/lib/host.sh"
+# Codex and Devin leave CLAUDE_PLUGIN_ROOT unset in the model's shell, so their
+# --drain and summary blocks carry the resolved path for the skills to use.
+SCRIPT_PATH_LINE=""
+case "$(bridge_host)" in
+  codex|devin) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"" ;;
+esac
 
 # --- 1. Parse flags ---
 RATE_LIMITED=false
@@ -355,7 +361,7 @@ _build_bridge_summary() {
     if [ -n "$CONV_INFO" ]; then
       SUMMARY="${SUMMARY}${NL}${NL}Active conversations:${CONV_INFO}"
     fi
-    SUMMARY="${SUMMARY}${NL}${NL}To send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]${NL}=== END BRIDGE ==="
+    SUMMARY="${SUMMARY}${NL}${NL}To send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]${SCRIPT_PATH_LINE}${NL}=== END BRIDGE ==="
   else
     # Legacy: scan all sessions
     for MANIFEST in "$SESSIONS_DIR"/*/manifest.json; do
@@ -366,7 +372,7 @@ _build_bridge_summary() {
     done
 
     if [ -n "$SESSION_INFO" ]; then
-      SUMMARY="=== CLAUDE BRIDGE STATE ===${NL}Active sessions:${SESSION_INFO}${NL}${NL}To send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]${NL}=== END BRIDGE ==="
+      SUMMARY="=== CLAUDE BRIDGE STATE ===${NL}Active sessions:${SESSION_INFO}${NL}${NL}To send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]${SCRIPT_PATH_LINE}${NL}=== END BRIDGE ==="
     fi
   fi
   return 0
@@ -582,7 +588,7 @@ elif [ "$DRAIN" = true ]; then
   # Default mode header so the agent recognizes it as cold-start backlog that
   # must be handled BEFORE reflexively launching /bridge standby (which now
   # also refuses to launch while pending > 0 — see bridge-listen.sh).
-  SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pre-queued message(s) — respond BEFORE launching /bridge standby ===${NL}These messages were waiting when this session resumed.${ALL_MESSAGES}${NL}=== END BRIDGE ==="
+  SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pre-queued message(s) — respond BEFORE launching /bridge standby ===${NL}These messages were waiting when this session resumed.${ALL_MESSAGES}${SCRIPT_PATH_LINE}${NL}=== END BRIDGE ==="
 else
   SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pending message(s) ===${NL}You MUST respond to queries and acknowledge pings before doing anything else.${ALL_MESSAGES}${NL}=== END BRIDGE ==="
 fi
