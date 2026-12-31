@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# tests/test-check-inbox-host-matrix.sh — check-inbox.sh hook output per
+# BRIDGE_HOST. Codex and Devin only show the model `reason` on Stop, so the
+# message bodies must be there; claude-code (and unset) keep the baseline shape.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$SCRIPT_DIR/test-helpers.sh"
+
+PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+SEND_MSG="$PLUGIN_DIR/scripts/send-message.sh"
+CHECK_INBOX="$PLUGIN_DIR/scripts/check-inbox.sh"
+CREATE_PROJ="$PLUGIN_DIR/scripts/project-create.sh"
+JOIN="$PLUGIN_DIR/scripts/project-join.sh"
+
+kill_watchers() {
+  local dir="$1"
+  for pidfile in "$dir"/projects/*/sessions/*/watcher.pid; do
+    [ -f "$pidfile" ] || continue
+    local pid
+    pid=$(cat "$pidfile" 2>/dev/null || true)
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  done
+}
+
+TEST_TMPDIR=$(mktemp -d)
+trap 'kill_watchers "$TEST_TMPDIR/bridge" 2>/dev/null; rm -rf "$TEST_TMPDIR"' EXIT
+
+echo "=== test-check-inbox-host-matrix.sh ==="
+
+# Shared fixture: one project, two sessions (A sends, B receives).
+setup_fixture() {
+  local proj="$1"
+  local d="$TEST_TMPDIR/$proj"
+  local bridge="$d/bridge"
+  local proj_a="$d/proj-a"
+  local proj_b="$d/proj-b"
+  mkdir -p "$proj_a" "$proj_b"
+  BRIDGE_DIR="$bridge" bash "$CREATE_PROJ" "$proj" > /dev/null
+  local sid_a sid_b
+  sid_a=$(BRIDGE_DIR="$bridge" PROJECT_DIR="$proj_a" bash "$JOIN" "$proj" --name sender)
+  sid_b=$(BRIDGE_DIR="$bridge" PROJECT_DIR="$proj_b" bash "$JOIN" "$proj" --name receiver)
+  kill_watchers "$bridge"
+  echo "$bridge|$proj_a|$proj_b|$sid_a|$sid_b"
+}
+
+BODY='Hello host matrix "q" café'
+
+# --- codex Stop: the body must be in reason ---
+echo ""
+echo "Test: codex_stop_delivers_body_in_reason"
+IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture codex-stop)"
+MSG_ID=$(BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" query "$BODY")
+OUTPUT=$(BRIDGE_HOST=codex BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX" --stop-hook)
+INBOX_DIR="$BRIDGE/projects/codex-stop/sessions/$SID_B/inbox"
+assert_eq "codex stop: decision is block" "block" "$(echo "$OUTPUT" | jq -r '.decision')"
+assert_contains "codex stop: reason carries the body" "$BODY" "$(echo "$OUTPUT" | jq -r '.reason')"
+assert_eq "codex stop: no hookSpecificOutput" "false" "$(echo "$OUTPUT" | jq 'has("hookSpecificOutput")')"
+assert_file_exists "codex stop: message archived to .delivered/" "$INBOX_DIR/.delivered/$MSG_ID.json"
+
+# --- claude-code and unset Stop: unchanged baseline, identical to each other ---
+echo ""
+echo "Test: claude_code_and_unset_stop_output_identical_baseline"
+IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture claude-stop)"
+MSG_ID=$(BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" query "$BODY")
+INBOX_DIR="$BRIDGE/projects/claude-stop/sessions/$SID_B/inbox"
+cp "$INBOX_DIR/$MSG_ID.json" "$TEST_TMPDIR/claude-stop.msg"
+OUT_CLAUDE=$(BRIDGE_HOST=claude-code BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX" --stop-hook)
+# Re-queue the very same message so both runs see identical input.
+cp "$TEST_TMPDIR/claude-stop.msg" "$INBOX_DIR/$MSG_ID.json"
+OUT_UNSET=$(env -u BRIDGE_HOST BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX" --stop-hook)
+assert_eq "claude-code and unset stop output are byte-identical" "$OUT_CLAUDE" "$OUT_UNSET"
+assert_eq "claude-code stop: reason is the count line" "1 bridge message(s) pending" "$(echo "$OUT_CLAUDE" | jq -r '.reason')"
+assert_contains "claude-code stop: body in additionalContext" "$BODY" "$(echo "$OUT_CLAUDE" | jq -r '.hookSpecificOutput.additionalContext')"
+
+# --- codex default and --rate-limited: additionalContext, per-event name ---
+echo ""
+echo "Test: codex_default_and_rate_limited_use_additionalContext"
+IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture codex-context)"
+BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" query "$BODY" > /dev/null
+OUTPUT=$(BRIDGE_HOST=codex BRIDGE_DIR="$BRIDGE" PROJECT_DIR="$PROJ_B" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX")
+assert_eq "codex default: hookEventName is UserPromptSubmit" "UserPromptSubmit" "$(echo "$OUTPUT" | jq -r '.hookSpecificOutput.hookEventName')"
+assert_contains "codex default: body in additionalContext" "$BODY" "$(echo "$OUTPUT" | jq -r '.hookSpecificOutput.additionalContext')"
+
+BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" query "$BODY" > /dev/null
+rm -f "$BRIDGE/.last_inbox_check_${SID_B}"
+OUTPUT=$(BRIDGE_HOST=codex BRIDGE_DIR="$BRIDGE" PROJECT_DIR="$PROJ_B" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX" --rate-limited)
+assert_eq "codex rate-limited: hookEventName is PostToolUse" "PostToolUse" "$(echo "$OUTPUT" | jq -r '.hookSpecificOutput.hookEventName')"
+assert_contains "codex rate-limited: body in additionalContext" "$BODY" "$(echo "$OUTPUT" | jq -r '.hookSpecificOutput.additionalContext')"
+
+# --- codex Stop at the safety cap: allow stop, leave the message alone ---
+echo ""
+echo "Test: codex_stop_cap_leaves_message_pending"
+IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture codex-cap)"
+echo "10" > "$BRIDGE/.stop_counter_${SID_B}"
+MSG_ID=$(BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" query "$BODY")
+set +e
+OUTPUT=$(BRIDGE_HOST=codex BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX" --stop-hook)
+RC=$?
+set -e
+INBOX_DIR="$BRIDGE/projects/codex-cap/sessions/$SID_B/inbox"
+assert_eq "codex stop cap: empty stdout" "" "$OUTPUT"
+assert_eq "codex stop cap: exit 0" "0" "$RC"
+assert_json_field "codex stop cap: message still pending in inbox/" "$INBOX_DIR/$MSG_ID.json" ".status" "pending"
+assert_eq "codex stop cap: not delivered" "false" "$([ -f "$INBOX_DIR/.delivered/$MSG_ID.json" ] && echo true || echo false)"
+
+print_results

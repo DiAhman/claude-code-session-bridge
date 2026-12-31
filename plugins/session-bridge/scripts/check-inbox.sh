@@ -5,8 +5,12 @@
 # individually as actionable additionalContext, gated by the same
 # EMIT_SUCCESS archival check as Default mode (#28).
 # Usage: check-inbox.sh [--rate-limited] [--summary-only] [--stop-hook] [--drain] [--stale-conv-days N]
-# Env: BRIDGE_DIR (default: ~/.claude/session-bridge), BRIDGE_SESSION_ID, PROJECT_DIR
+# Env: BRIDGE_DIR (default: ~/.claude/session-bridge), BRIDGE_SESSION_ID, PROJECT_DIR,
+#      BRIDGE_HOST (claude-code|devin|codex — shapes the hook output, see lib/host.sh)
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/host.sh"
 
 # --- 1. Parse flags ---
 RATE_LIMITED=false
@@ -469,12 +473,10 @@ else
   SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pending message(s) ===\nYou MUST respond to queries and acknowledge pings before doing anything else.${ALL_MESSAGES}\n=== END BRIDGE ==="
 fi
 
-# --- Stop hook output: block stop and inject messages as additionalContext ---
+# --- Stop hook output: block stop and deliver messages in the host's shape ---
 if [ "$STOP_HOOK" = true ]; then
   STOP_COUNTER=$((STOP_COUNTER + 1))
-  if jq -n --arg reason "${TOTAL_COUNT} bridge message(s) pending" \
-        --arg ctx "$SYSTEM_MSG" \
-    '{decision: "block", reason: $reason, hookSpecificOutput: {hookEventName: "Stop", additionalContext: $ctx}}'; then
+  if emit_stop_block "$TOTAL_COUNT" "$SYSTEM_MSG"; then
     [ -n "${STOP_COUNTER_FILE:-}" ] && echo "$STOP_COUNTER" > "$STOP_COUNTER_FILE"
     _log "OUTPUT mode=stop-hook count=$TOTAL_COUNT"
     for F in $FILES_TO_DELETE; do _archive_claimed "$F"; done
@@ -507,14 +509,11 @@ elif [ "$DRAIN" = true ]; then
 fi
 
 # EMIT_SUCCESS gates archival (#28 detection gap): jq exiting 0 only proves it
-# printed valid JSON, not that the JSON reached the model. Keep the jq call as
+# printed valid JSON, not that the JSON reached the model. Keep the emit call as
 # the `if` condition itself (not a separate `EMIT_JSON=$(...)` statement) so a
 # nonzero exit is caught by the conditional rather than tripping `set -e`.
 EMIT_SUCCESS=false
-if EMIT_JSON=$(jq -n \
-      --arg msg "$SYSTEM_MSG" \
-      --arg event "$HOOK_EVENT" \
-      '{continue: true, suppressOutput: false, hookSpecificOutput: {hookEventName: $event, additionalContext: $msg}}'); then
+if EMIT_JSON=$(emit_context "$HOOK_EVENT" "$SYSTEM_MSG"); then
   echo "$EMIT_JSON"
   EMIT_SUCCESS=true
 fi
