@@ -167,15 +167,24 @@ The same plugin directory and scripts run on Claude Code, Codex CLI and Devin CL
 | Trust | no per-hook review | project trust, plus `/hooks` review on install and after updates | trust prompt at install; trust each workspace once |
 | Compaction summary | `PreCompact` output is used as compaction instructions; `SessionStart` (`compact`) clears the compacting flag | `SessionStart` with `source: compact` adds it to context | deferred re-injection: `PostCompaction` sets a marker, and the next `UserPromptSubmit` or `PostToolUse` adds the summary once |
 | Skills | `bridge-awareness`, plus `commands/bridge.md` | `skills-portable/` (`bridge-awareness` and `bridge`) | `skills/` (`bridge-awareness` only) |
-| Known gaps | auto-join messages do not reach the model | interactive TUI and sandbox setup not fully verified | no verified `/bridge` skill; adapter not yet verified live |
+| Standby | `bridge-listen.sh` in the background; the host wakes the model when it exits | `bridge-listen.sh` in the **foreground**, as the injected `Standby (codex):` line says (the TUI does not wake the model when a background terminal exits) | `bridge-listen.sh` in a background shell; Devin wakes the model when it finishes |
+| Producer self-heal (hooks) | heartbeat-daemon | heartbeat-daemon and inbox-watcher | heartbeat-daemon |
+| Verified live | yes | TUI: join, auto-join, `/compact`, foreground standby, quit; `writable_roots` with `codex exec` | TUI: join, auto-join, `/compact`, standby, quit; cross-host replies |
+| Known gaps | auto-join messages do not reach the model | `CODEX_HOME` under `/tmp` breaks the sandbox (C-F1); the update flow is untested | autonomous replies need the bridge scripts pre-allowed (D-F2); no verified `/bridge` skill |
 
 On Devin, neither `PreCompact` nor `PostCompaction` text reaches the model, and `SessionStart` does not fire after `/compact`. That is why the summary arrives one hook later there.
 
-On Codex and Devin, `${CLAUDE_PLUGIN_ROOT}` is empty or unsubstituted in the model's context. Every `SessionStart` therefore adds a `Bridge scripts: "<path>"` line, and the `bridge-awareness` skill tells the agent to use that path.
+On Codex and Devin, `${CLAUDE_PLUGIN_ROOT}` is empty or unsubstituted in the model's context. Every `SessionStart` therefore adds a `Bridge scripts: "<path>"` line, and the `bridge-awareness` skill tells the agent to use that path. On Codex, a `Standby (codex):` line follows it, telling the agent to run the listener in the foreground.
+
+**Joining on Codex or Devin.** Ask the agent to run `project-join.sh` from the injected `Bridge scripts:` path, for example: *"Join bridge project my-suite as a specialist: run project-join.sh from the Bridge scripts path in your context."* (Devin has no `/bridge` skill.) The join writes `.claude/bridge-role` in the project directory, so later starts auto-join, as on Claude Code. Auto-join on Codex and Devin was verified live; its notice reaches the model there as `SessionStart` context.
+
+**Self-heal.** Hooks run outside any sandbox, so on every host `check-inbox.sh` (prompt, tool-use and cold-start hooks) relaunches a registered session's heartbeat-daemon if it died. On Codex it also relaunches the inbox-watcher: a join the model runs inside the Codex sandbox loses both when the sandbox's PID namespace ends. The relaunch is locked, so concurrent hooks never start a duplicate.
+
+**Host detection.** A session's manifest records its host from `BRIDGE_HOST` (set by the hook command lines) or, when the model runs a script itself, from variables the host sets in the model's shell (`CODEX_THREAD_ID`; `DEVIN_TRACEPARENT` or `CHISEL_SESSION_DB`; `CLAUDECODE=1`). This is for display in `/bridge peers` only; it does not change how hooks behave.
 
 ### Before you install on Codex or Devin
 
-> **The install is machine-wide.** A Codex or Devin plugin affects every session on the machine, including sessions that are already running, from their next hook on. A running bridge member picks up the new scripts without a restart.
+> **The install is machine-wide.** A Codex or Devin plugin affects every session on the machine, including sessions that are already running, from their next hook on. A running bridge member picks up the new scripts without a restart. This was observed on Codex; assume the same on Devin.
 
 Codex and Devin install a **copy** of the plugin. Pulling new commits does not change it until you reinstall.
 
@@ -200,7 +209,7 @@ codex plugin add session-bridge@session-bridge
 Then start `codex`, run `/hooks`, and review and trust the bridge hooks.
 
 - **Repeat the `/hooks` review after every plugin update.** Per the Codex docs, a changed bundled script needs a new review even if the hook definition is the same. Codex skips unreviewed hooks, and skipped hooks mean **no message delivery**.
-- To update, remove the plugin (`codex plugin remove session-bridge@session-bridge`), add it again, then review `/hooks`.
+- To update, remove the plugin (`codex plugin remove session-bridge@session-bridge`), add it again, then review `/hooks`. Untested end to end: only the re-review prompt after a remove and add was observed.
 
 #### Sandbox: the model must be able to write the bridge directory
 
@@ -213,7 +222,11 @@ Add the bridge directory as a writable root in `~/.codex/config.toml`. Write it 
 writable_roots = ["<home>/.claude/session-bridge"]
 ```
 
-This applies to the `workspace-write` sandbox, so the project must also be trusted; an untrusted directory gets a `read-only` sandbox. The alternative is `sandbox_mode = "danger-full-access"`, which removes the sandbox altogether. The `writable_roots` setup has not yet been verified end to end.
+This applies to the `workspace-write` sandbox, so the project must also be trusted; an untrusted directory gets a `read-only` sandbox. The `writable_roots` setup was verified live, with a negative control.
+
+The alternative is `sandbox_mode = "danger-full-access"`. **It disables the sandbox entirely**, for every command the model runs, not just bridge scripts; prefer `writable_roots`. If you use it anyway, it is a top-level key: put it above any `[table]` header in `config.toml`, or TOML reads it as part of that table. Untested.
+
+**Keep `CODEX_HOME` out of `/tmp`.** With the Codex home under `/tmp`, Codex cannot create its sandbox helper binaries, every sandboxed command fails (`bwrap: execvp codex-linux-sandbox: No such file or directory`), and the model may retry it with escalation, outside the sandbox (C-F1).
 
 #### Environment variables do not reach TUI hooks
 
@@ -225,13 +238,25 @@ With your normal Codex home, the interactive TUI runs hooks in the shared Codex 
 devin plugins install --local <repo>/plugins/session-bridge
 ```
 
-Accept the plugin trust prompt, then start `devin` in each project directory and trust the workspace once. To update, run `devin plugins remove session-bridge` and install again.
+Accept the plugin trust prompt (it needs a TTY), then start `devin` in each project directory and trust the workspace once. To update, run `devin plugins remove session-bridge` and install again.
+
+**Pre-allow the bridge scripts for autonomous replies.** When a background listener wakes the model, Devin rejects any approval prompt on that turn, so a reply that needs approval is never sent (D-F2). Allow the reply command in the project's `.devin/config.json`, for example:
+
+```json
+{"permissions": {"allow": ["Exec(bash)", "Exec(BRIDGE_SESSION_ID=<session-id> bash)"]}}
+```
+
+`Exec(bash)` allows every `bash` command; narrow it if your Devin version supports finer patterns. Allowing it for the session at the first prompt also works.
 
 The Devin manifest loads only `hooks/devin-hooks.json`. Without that restriction Devin would also load Claude Code's `hooks/hooks.json` and fire every hook twice.
 
 ### Testing with isolated homes
 
 To try the Codex or Devin adapter without touching your real profile or bridge data, give the host a throwaway home and a scratch `BRIDGE_DIR`. An isolated home has no plugins, so run the install commands above inside it. It holds a **copy of your credentials**: keep it private and delete it when done. If you launch from inside another agent session, unset its `CLAUDE*` and `BRIDGE*` variables first.
+
+The E2E runs used these steps with homes under `/tmp` plus a helper workaround for C-F1. As written here, with homes under `~/bridge-test`, they are untested.
+
+`export CODEX_HOME` stays set in that shell: every later `codex` there uses the test home. Run the recipe in a dedicated terminal, or `unset CODEX_HOME` when done.
 
 ```bash
 # Codex: keep the home outside /tmp, where Codex cannot create its helper binaries
@@ -262,10 +287,11 @@ Trust the scratch project when the host asks.
 
 ### Known gaps
 
-- **All hosts:** auto-join reports success and failure through `systemMessage`. On Claude Code that reaches the terminal but not the model; on Codex and Devin it is unverified.
+- **Claude Code:** auto-join reports success and failure through `systemMessage`, which reaches the terminal but not the model. On Codex and Devin it is `SessionStart` context and does reach the model (verified live).
 - **All hosts:** `bridge-listen.sh` can outlive `close-session.sh`: it re-arms after its file watcher is killed. A host that does not stop background tasks at session end can leave a listener running for an `offline` session.
-- **Codex:** delivery at cold start and at the `Stop` boundary was verified with `codex exec`. Interactive TUI checks and the `writable_roots` setup are still open.
-- **Devin:** the portable `/bridge` skill is pending live verification, so only `bridge-awareness` is loaded. The adapter as a whole has not yet had a live end-to-end run.
+- **Codex:** standby works only in the foreground (the injected `Standby (codex):` line). A backgrounded listener consumes the message, and the model sees it only at the next user input.
+- **Codex:** a `CODEX_HOME` under `/tmp` breaks the sandbox (C-F1, see [Sandbox](#sandbox-the-model-must-be-able-to-write-the-bridge-directory)). The plugin update flow and `danger-full-access` are untested.
+- **Devin:** autonomous replies need the bridge scripts pre-allowed (D-F2, see [Devin CLI](#devin-cli)). The portable `/bridge` skill is pending live verification, so only `bridge-awareness` is loaded.
 
 ---
 
