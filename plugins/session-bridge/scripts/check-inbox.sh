@@ -19,6 +19,7 @@ NL=$'\n'  # line break for the injected bridge text; message content is never es
 source "$SCRIPT_DIR/lib/host.sh"
 # Codex and Devin leave CLAUDE_PLUGIN_ROOT unset in the model's shell, so their
 # --drain and summary blocks carry the resolved path for the skills to use.
+# --drain sends the line on its own when it has nothing else to say.
 SCRIPT_PATH_LINE=""
 case "$(bridge_host)" in
   codex|devin) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"" ;;
@@ -125,13 +126,26 @@ _log() {
   echo "[$TS] ($$ check-inbox) $*" >> "$_LOG_FILE" 2>/dev/null || true
 }
 
+# "Nothing to deliver" output. On a codex/devin --drain it is the only way a new
+# session learns the script path (nothing else from SessionStart reaches the
+# model). Writes nothing.
+_emit_nothing_pending() {
+  local OUT
+  if [ "$DRAIN" = true ] && [ -n "$SCRIPT_PATH_LINE" ] \
+    && OUT=$(emit_context SessionStart "${SCRIPT_PATH_LINE#"$NL"}"); then
+    printf '%s\n' "$OUT"
+  else
+    echo '{"continue": true}'
+  fi
+}
+
 # --- 2. Early exit for non-bridge sessions ---
 # If neither BRIDGE_SESSION_ID env nor .claude/bridge-session file exists, this
 # session has no bridge registration. Exit immediately with zero cost.
 if [ -z "${BRIDGE_SESSION_ID:-}" ] && [ ! -f "${PROJECT_DIR:-.}/.claude/bridge-session" ]; then
   [ "$STOP_HOOK" = true ] && exit 0  # Stop hook: silent exit (no JSON)
   [ "$MARK_POST_COMPACT" = true ] && exit 0  # marker request: silent no-op
-  echo '{"continue": true}'
+  _emit_nothing_pending
   exit 0
 fi
 
@@ -166,7 +180,7 @@ if [ -z "$MY_INBOX" ] || [ ! -d "$MY_INBOX" ]; then
   else
     [ "$STOP_HOOK" = true ] && exit 0  # Stop hook: silent exit
     [ "$MARK_POST_COMPACT" = true ] && exit 0  # marker request: silent no-op
-    echo '{"continue": true}'
+    _emit_nothing_pending
     exit 0
   fi
 fi
@@ -576,7 +590,7 @@ if [ "$TOTAL_COUNT" -eq 0 ]; then
     exit 0
   fi
   if [ "$POST_COMPACT" = false ]; then
-    echo '{"continue": true}'
+    _emit_nothing_pending
     exit 0
   fi
 fi

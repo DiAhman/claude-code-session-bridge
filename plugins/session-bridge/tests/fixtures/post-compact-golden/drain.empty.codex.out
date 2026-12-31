@@ -1,1 +1,8 @@
-{"continue": true}
+{
+  "continue": true,
+  "suppressOutput": false,
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "Bridge scripts: \"@SCRIPTS@\""
+  }
+}

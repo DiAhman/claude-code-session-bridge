@@ -169,4 +169,53 @@ for H in - claude-code codex devin; do
   check_scripts_line "$HN post-compact" "$H" "$(context_of "$(run_inbox)")"
 done
 
+# --- --drain with nothing to deliver still hands codex/devin the script path ---
+# snapshot <dir...> — every path with its size and mtime, to detect any write.
+snapshot() { find "$@" -printf '%p %s %T@\n' 2>/dev/null | sort; }
+
+for H in codex devin - claude-code; do
+  HN="$H"; [ "$H" = "-" ] && HN=unset
+  HOSTENV=(env -u BRIDGE_HOST -u BRIDGE_SESSION_ID -u PROJECT_DIR)
+  [ "$H" != "-" ] && HOSTENV+=("BRIDGE_HOST=$H")
+  for STATE in unregistered registered-empty stale-session; do
+    echo ""
+    echo "Test: ${HN}_drain_${STATE}"
+    IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture "empty-$HN-$STATE")"
+    CWD="$TEST_TMPDIR/empty-$HN-$STATE/cwd"
+    mkdir -p "$CWD"
+    IDENV=()
+    case "$STATE" in
+      registered-empty) IDENV=("BRIDGE_SESSION_ID=$SID_B") ;;
+      stale-session) IDENV=("BRIDGE_SESSION_ID=gone00") ;;
+    esac
+    BEFORE=$(snapshot "$BRIDGE" "$CWD")
+    RC=0
+    OUT=$(cd "$CWD" && "${HOSTENV[@]}" ${IDENV[@]+"${IDENV[@]}"} BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --drain) || RC=$?
+    assert_eq "$HN $STATE: exit 0" "0" "$RC"
+    assert_eq "$HN $STATE: nothing written" "$BEFORE" "$(snapshot "$BRIDGE" "$CWD")"
+    case "$H" in
+      codex|devin)
+        assert_eq "$HN $STATE: valid JSON" "yes" "$(jq -e . <<<"$OUT" >/dev/null 2>&1 && echo yes || echo no)"
+        assert_eq "$HN $STATE: hookEventName" "SessionStart" "$(jq -r '.hookSpecificOutput.hookEventName' <<<"$OUT")"
+        assert_eq "$HN $STATE: context is exactly the line" "Bridge scripts: \"$PLUGIN_DIR/scripts\"" \
+          "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
+        assert_dir_exists "$HN $STATE: injected dir exists" \
+          "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT" | sed -n 's/^Bridge scripts: "\(.*\)"$/\1/p')"
+        ;;
+      *)
+        assert_eq "$HN $STATE: bare continue" '{"continue": true}' "$OUT"
+        ;;
+    esac
+  done
+done
+
+echo ""
+echo "Test: codex_legacy_summary_has_bridge_scripts_line"
+LEGACY="$TEST_TMPDIR/legacy"
+mkdir -p "$LEGACY/bridge/sessions/leg001/inbox" "$LEGACY/cwd"
+echo '{"sessionId": "leg001", "projectName": "legacy"}' > "$LEGACY/bridge/sessions/leg001/manifest.json"
+OUT=$(cd "$LEGACY/cwd" && BRIDGE_HOST=codex BRIDGE_DIR="$LEGACY/bridge" BRIDGE_SESSION_ID=leg001 bash "$CHECK_INBOX" --summary-only)
+assert_eq "legacy: took the legacy branch (no Project: line)" "0" "$(grep -c '^Project:' <<<"$OUT" || true)"
+check_scripts_line "codex legacy summary" codex "$OUT"
+
 print_results

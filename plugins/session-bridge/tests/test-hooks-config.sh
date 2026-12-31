@@ -165,11 +165,25 @@ while IFS= read -r CMD; do
     bash -c "$CMD" </dev/null 2>/dev/null) || RC=$?
 
   assert_eq "$LABEL: exit 0" "0" "$RC"
-  case "$OUT" in
-    ""|'{"continue": true}') OUT_OK=yes ;;
-    *) OUT_OK="$OUT" ;;
+  case "$SHORT" in
+    *check-inbox.sh*--drain*)
+      # Codex/Devin drain may also hand the model the script path (one line).
+      OUT_OK="$OUT"
+      if [ "$OUT" = '{"continue": true}' ] || jq -e --arg line "Bridge scripts: \"$PLUGIN_DIR/scripts\"" \
+        '. == {continue: true, suppressOutput: false, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $line}}' \
+        <<<"$OUT" > /dev/null 2>&1; then
+        OUT_OK=yes
+      fi
+      assert_eq "$LABEL: stdout bare continue or the script path line" "yes" "$OUT_OK"
+      ;;
+    *)
+      case "$OUT" in
+        ""|'{"continue": true}') OUT_OK=yes ;;
+        *) OUT_OK="$OUT" ;;
+      esac
+      assert_eq "$LABEL: stdout empty or bare continue" "yes" "$OUT_OK"
+      ;;
   esac
-  assert_eq "$LABEL: stdout empty or bare continue" "yes" "$OUT_OK"
   assert_eq "$LABEL: cwd left empty" "" "$(find "$CASE_DIR/unrelated" -mindepth 1)"
   LEFT=""
   [ -e "$CASE_DIR/bridge" ] && LEFT=$(find "$CASE_DIR/bridge" -mindepth 1)

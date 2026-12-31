@@ -179,7 +179,8 @@ IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture stop-drain)"
 OUT=$(cd "$PROJ" && BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --stop-hook)
 assert_eq "stop: empty output with no messages" "" "$OUT"
 OUT=$(cd "$PROJ" && BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --drain)
-assert_eq "drain: baseline output with no messages" '{"continue": true}' "$OUT"
+assert_eq "drain: only the script path with no messages (no summary)" \
+  "Bridge scripts: \"$CUR_SCRIPTS\"" "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
 assert_file_exists "stop/drain: marker untouched" "$(marker_path "$BRIDGE" "$SID")"
 
 # ---------------------------------------------------------------------------

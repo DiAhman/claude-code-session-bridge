@@ -4,7 +4,8 @@
 # (default 8c7ce58, the last commit before emit_summary). Needs git; the test
 # suite itself does not. Intended differences from the base revision are then
 # re-applied: codex and devin add a "Bridge scripts:" line before END BRIDGE in
-# --drain and --summary-only output. unset and claude-code stay as at the base.
+# --drain and --summary-only output, and an empty --drain sends that line alone
+# instead of bare continue. unset and claude-code stay as at the base.
 # Usage: bash tests/fixtures/post-compact-golden/regen.sh [<rev>]
 set -euo pipefail
 REV="${1:-8c7ce58}"
@@ -23,5 +24,9 @@ for F in "$HERE"/summary-only.codex.out "$HERE"/drain.msg.codex.out "$HERE"/drai
 &|' \
       -e 's|\\n=== END BRIDGE ===|\\nBridge scripts: \\"@SCRIPTS@\\"&|' "$F" > "$TMP/fixture"
   cp "$TMP/fixture" "$F"
+done
+for F in "$HERE"/drain.empty.codex.out "$HERE"/drain.empty.devin.out; do
+  jq -n --arg line 'Bridge scripts: "@SCRIPTS@"' \
+    '{continue: true, suppressOutput: false, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $line}}' > "$F"
 done
 echo "Regenerated from $REV into $HERE"

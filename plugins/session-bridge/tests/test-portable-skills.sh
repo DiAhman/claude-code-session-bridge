@@ -63,4 +63,40 @@ assert_eq "claude code: no skills/bridge duplicate of /bridge" "no" \
 assert_contains "awareness skill: explains the Bridge scripts: line" "Bridge scripts:" \
   "$(cat "$PLUGIN_DIR/skills/bridge-awareness/SKILL.md")"
 
+echo ""
+echo "Test: build_replaces_its_output_dirs"
+mkdir -p "$TEST_TMPDIR/out/bridge"
+touch "$TEST_TMPDIR/out/bridge/stale.md"
+bash "$BUILD" "$TEST_TMPDIR/out" > /dev/null 2>&1 || true
+assert_eq "build: stale file removed" "no" "$([ -e "$TEST_TMPDIR/out/bridge/stale.md" ] && echo yes || echo no)"
+
+echo ""
+echo "Test: build_rejects_descriptions_it_cannot_copy"
+# fake_tree <name> <frontmatter> → a throwaway repo holding the build script.
+fake_tree() {
+  local t="$TEST_TMPDIR/tree-$1"
+  mkdir -p "$t/scripts/dev" "$t/plugins/session-bridge/commands" "$t/plugins/session-bridge/skills/bridge-awareness"
+  cp "$BUILD" "$t/scripts/dev/"
+  printf -- '---\n%b---\nbody\n' "$2" > "$t/plugins/session-bridge/commands/bridge.md"
+  echo skill > "$t/plugins/session-bridge/skills/bridge-awareness/SKILL.md"
+  echo "$t"
+}
+for CASE in "ok|name: bridge\ndescription: one\nargument-hint: x\n|0" \
+  "none|name: bridge\n|1" \
+  "two|description: one\ndescription: two\n|1" \
+  "folded|description: one\n  continued\n|1"; do
+  IFS='|' read -r NAME FM WANT <<< "$CASE"
+  T=$(fake_tree "$NAME" "$FM")
+  RC=0
+  ERR=$(bash "$T/scripts/dev/build-portable-skills.sh" "$T/out" 2>&1) || RC=$?
+  assert_eq "build $NAME description: exit code" "$WANT" "$RC"
+  [ "$WANT" = 0 ] || assert_contains "build $NAME description: says why" "description" "$ERR"
+done
+T=$(fake_tree source "description: one\n")
+RC=0
+bash "$T/scripts/dev/build-portable-skills.sh" "$T/plugins/session-bridge/skills" > /dev/null 2>&1 || RC=$?
+assert_eq "build into the source skills dir: refused" "1" "$RC"
+assert_file_exists "build into the source skills dir: source kept" \
+  "$T/plugins/session-bridge/skills/bridge-awareness/SKILL.md"
+
 print_results
