@@ -105,11 +105,16 @@ for HOST in codex devin; do
   OUT=$(start "$HOST" "$(payload "$HOST-T2" startup)")
   assert_eq "$HOST: live owner kept on another thread's SessionStart" "$HOST-T1" "$(owner)"
   assert_contains "$HOST: keep logged" "KEEP host session owner=$HOST-T1 incoming=$HOST-T2" "$(cat "$LOG")"
-  assert_contains "$HOST: KEEP notice names the owner and the takeover" \
-    "Bridge session $SID is owned by host thread $HOST-T1; if that thread is gone, run bash \"$PLUGIN_DIR/scripts/resume-session.sh\" to take over." \
-    "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
+  if [ "$HOST" = codex ]; then
+    assert_contains "$HOST: KEEP notice: side threads do nothing, takeover needs operator confirmation" \
+      "Bridge session $SID belongs to another host thread ($HOST-T1). If you are a /new or side thread and that thread may still be open, do nothing. Take over only when the operator confirms $HOST-T1 has exited or crashed: run bash \"$PLUGIN_DIR/scripts/resume-session.sh\"." \
+      "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
+  else
+    # No Devin takeover exists, so Devin gets no takeover notice.
+    assert_eq "$HOST: no KEEP/takeover notice off Codex" "0" "$(grep -ci 'take over\|another host thread' <<<"$OUT" || true)"
+  fi
   OUT=$(start "$HOST" "$(payload "$HOST-T1" resume)")
-  assert_eq "$HOST: no owner notice for the owner itself" "0" "$(grep -c 'is owned by host thread' <<<"$OUT" || true)"
+  assert_eq "$HOST: no owner notice for the owner itself" "0" "$(grep -c 'belongs to another host thread' <<<"$OUT" || true)"
   start "$HOST" "$(payload "$HOST-T1" resume)" >/dev/null
   assert_eq "$HOST: resume of the owner keeps it" "$HOST-T1" "$(owner)"
 
@@ -173,6 +178,9 @@ assert_eq "takeover: active" "active" "$(status)"
 assert_contains "takeover: logged" "TAKEOVER old=owner-A new=thr-new" "$(cat "$LOG")"
 end codex "$(payload owner-A)" >/dev/null
 assert_eq "takeover: the old owner's SessionEnd is skipped" "active" "$(status)"
+end codex "$(payload thr-new)" >/dev/null
+assert_eq "takeover: the new owner's SessionEnd closes" "offline" "$(status)"
+start codex "$(payload thr-new resume)" >/dev/null   # back to active, owner thr-new
 # a hook-run resume (via auto-join, no stdin) must not take over even if the
 # hook environment carries CODEX_THREAD_ID
 printf '' | env -u BRIDGE_SESSION_ID BRIDGE_HOST=codex CODEX_THREAD_ID=thr-hook BRIDGE_DIR="$BRIDGE_DIR" \

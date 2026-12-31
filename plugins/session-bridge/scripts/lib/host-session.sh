@@ -43,12 +43,15 @@ hook_payload_field() {
     <<<"$1" 2>/dev/null || true
 }
 
-# Rebind policy: a SessionStart may take the session only when it has no live
-# owner — unbound (legacy manifest or a model-run join), offline or stale
-# (status, or a dead producer with an old heartbeat) — or when it is the owner
-# itself (resume, compact, clear of the same thread). A side thread that starts
-# while the owner is live (a second TUI thread, a subagent) must not take over,
-# or its SessionEnd would close the owner's session.
+# Rebind policy: a SessionStart may take the session only when it is unbound
+# (legacy manifest), its status is offline/stale/removed, or it is the owner
+# itself (resume, compact, clear of the same thread). The is_stale check (dead
+# producer, old heartbeat) is a backstop only: hooks self-heal the detached
+# heartbeat-daemon, so a crashed owner's session practically never gets there.
+# Recovery from a crashed owner is the explicit, operator-confirmed takeover
+# (a model-run resume-session.sh on Codex). A side thread that starts while the
+# owner is live (a /new thread, a subagent) must not take over, or its
+# SessionEnd would close the owner's session.
 host_session_bind_reason() {
   local MANIFEST="$1" SESSION_DIR="$2" INCOMING="$3" OWNER STATUS
   OWNER=$(jq -r '.hostSessionId // "" | strings' "$MANIFEST" 2>/dev/null || echo "")

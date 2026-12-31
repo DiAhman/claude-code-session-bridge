@@ -144,7 +144,7 @@ context_of() {
 
 # standby_line <scripts-dir> — the codex-only standby instruction, verbatim.
 standby_line() {
-  printf 'Standby (codex): run bash "%s/bridge-listen.sh" <session-id> 280 in the FOREGROUND. If the shell tool returns a running session or process id instead of an exit code, the listener is still running: do not end your turn; immediately wait on that same session with a long yield (e.g. write_stdin with empty input and yield_time_ms 300000, or wait on a yielded exec cell) and repeat until it exits. Never end the turn while the listener runs. When it exits, handle the message (or the timeout), then run it again. If it prints BRIDGE_STATUS=already_running, an earlier listener is still running (Esc does not stop it): wait on that session id if you have it, otherwise tell the operator; do not end your turn silently.' "$1"
+  printf 'Standby (codex): run bash "%s/bridge-listen.sh" <session-id> 280 in the FOREGROUND. If the shell tool returns a running session or process id instead of an exit code, the listener is still running: do not end your turn; immediately wait on that same session with a long yield (e.g. write_stdin with empty input and yield_time_ms 300000, or wait on a yielded exec cell) and repeat until it exits. Never end the turn while the listener runs. When it exits, handle the message (or the timeout), then run it again. If it prints BRIDGE_STATUS=already_running, an earlier listener is still running (Esc does not stop it): wait on the earlier listener'\''s session id if you still have it, otherwise tell the operator; do not end your turn silently.' "$1"
 }
 
 # The standby line's contract (v0.4.1): Codex returns a session id when a

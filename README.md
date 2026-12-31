@@ -5,7 +5,7 @@
   </p>
   <p align="center">
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-    <img src="https://img.shields.io/badge/tests-1461%20passing-brightgreen" alt="Tests">
+    <img src="https://img.shields.io/badge/tests-1462%20passing-brightgreen" alt="Tests">
     <img src="https://img.shields.io/badge/version-0.4.1-blue" alt="Version 0.4.1">
   </p>
   <p align="center">
@@ -185,7 +185,7 @@ On Codex and Devin, `${CLAUDE_PLUGIN_ROOT}` is empty or unsubstituted in the mod
 - **Binding.** Hooks receive the host's thread id as `session_id`, and `SessionStart` records it in the manifest as `hostSessionId`. A model-run join on Codex records `CODEX_THREAD_ID`, which is the same id.
 - **Closing.** On Codex, `close-session.sh` ignores a `SessionEnd` from any other thread. Devin records the owner, but closes on every `SessionEnd` as before: its `SessionEnd` payload has not been probed.
 - **Taking over.** A `SessionStart` takes over only when the session is unbound or `offline`, `stale` or `removed`; a thread resuming itself keeps it. A dead heartbeat would also count, but hooks relaunch the detached heartbeat-daemon, so in practice it never goes stale.
-- **When the owner is gone.** If the owner thread dies without `SessionEnd`, the next thread's auto-join notice says `Bridge session <sid> is owned by host thread <owner>; if that thread is gone, run bash "<scripts>/resume-session.sh" to take over.` That model-run `resume-session.sh` binds the caller's `CODEX_THREAD_ID` and logs `TAKEOVER old=… new=…`.
+- **When the owner is gone (Codex).** If the owner thread dies without `SessionEnd`, the next thread's auto-join notice says `Bridge session <sid> belongs to another host thread (<owner>). If you are a /new or side thread and that thread may still be open, do nothing. Take over only when the operator confirms <owner> has exited or crashed: run bash "<scripts>/resume-session.sh".` Once you confirm, the model runs `resume-session.sh`, which binds its `CODEX_THREAD_ID` and logs `TAKEOVER old=… new=…`. Devin has no takeover and gets no notice.
 - **Without a hook payload** (for example a model-run `/bridge close`), the close works as before.
 
 **Host detection.** A session's manifest records its host from `BRIDGE_HOST` (set by the hook command lines) or, when the model runs a script itself, from variables the host sets in the model's shell (`CODEX_THREAD_ID`; `DEVIN_TRACEPARENT` or `CHISEL_SESSION_DB`; `CLAUDECODE=1`). This is for display in `/bridge peers` only; it does not change how hooks behave.

@@ -92,14 +92,16 @@ fi
 if [ "$PEER_COUNT" -gt 0 ]; then
   MSG="${MSG}${N}${PEER_COUNT} peer(s) online"
 fi
-# KEEP path: another live thread owns this session (lib/host-session.sh). Tell
-# the model how to take over if that thread is gone: a crashed owner leaves its
-# heartbeat-daemon running, so the session never looks stale on its own.
-if [ -n "$HOOK_SESSION_ID" ]; then
+# KEEP path (Codex only: the takeover in resume-session.sh is Codex-only).
+# Another thread owns this session (lib/host-session.sh). A crashed owner leaves
+# its heartbeat-daemon running, so the session never looks stale on its own; the
+# model cannot tell a crash from a live /new or side thread, so takeover waits
+# for the operator.
+if [ -n "$HOOK_SESSION_ID" ] && [ "$(bridge_host)" = codex ]; then
   OWNER=$(jq -r '.hostSessionId // "" | strings' \
     "$BRIDGE_DIR/projects/$PROJECT_NAME/sessions/$SESSION_ID/manifest.json" 2>/dev/null || echo "")
   if [ -n "$OWNER" ] && [ "$OWNER" != "$HOOK_SESSION_ID" ]; then
-    MSG="${MSG}${N}Bridge session ${SESSION_ID} is owned by host thread ${OWNER}; if that thread is gone, run bash \"${SCRIPT_DIR}/resume-session.sh\" to take over."
+    MSG="${MSG}${N}Bridge session ${SESSION_ID} belongs to another host thread (${OWNER}). If you are a /new or side thread and that thread may still be open, do nothing. Take over only when the operator confirms ${OWNER} has exited or crashed: run bash \"${SCRIPT_DIR}/resume-session.sh\"."
   fi
 fi
 MSG="${MSG}${N}=== END BRIDGE ==="
