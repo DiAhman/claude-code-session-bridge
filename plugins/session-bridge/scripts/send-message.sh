@@ -204,7 +204,7 @@ else
 fi
 
 # --- Build and send message ---
-MSG_ID="msg-$(set +o pipefail; LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 12)"
+MSG_ID="msg-$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-12)"
 NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
 # Read sender project name and role from manifest
@@ -285,7 +285,7 @@ fi
 
 # --- Emit recipient-stale notification back to sender if needed ---
 if [ "$RECIPIENT_STALE_DETECTED" = true ]; then
-  NOTIF_ID="msg-$(set +o pipefail; LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 12)"
+  NOTIF_ID="msg-$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-12)"
   NOTIF_NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
   NOTIF_CONTENT="Recipient $RECIPIENT_NAME ($TARGET_ID) is unresponsive. Last heartbeat: ${RECIPIENT_STALE_HEARTBEAT}. Message $MSG_ID was still delivered to recipient's inbox — it will be processed when the session revives. You may want to nudge the user to reopen the session."
   SENDER_INBOX="$BRIDGE_DIR/projects/$SENDER_PROJECT_ID/sessions/$SENDER_ID/inbox"

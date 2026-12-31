@@ -161,6 +161,8 @@ If it exits with code 1, tell the user: "No active bridge session. Run `/bridge 
 
 Store the session ID in a variable (e.g., `MY_SESSION`) for use throughout the loop.
 
+If the injected context has a `Standby (<host>):` line, follow it instead of the background launch.
+
 The loop:
 
 1. Tell the user: "Standing by for messages... (Ctrl+C to stop)"

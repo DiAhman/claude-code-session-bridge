@@ -57,4 +57,53 @@ OUTPUT=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJ_B" bash "$AUTO_JOIN" 2>/dev
 assert_contains "specialist auto-joins" "specialist" "$OUTPUT"
 assert_contains "specialist shows specialty" "auth, JWT" "$OUTPUT"
 
+# Test 7: on codex/devin the notice goes to the model (SessionStart
+# additionalContext, real newlines); claude-code and unset keep the
+# systemMessage form byte for byte (literal \n, as before).
+PROJ_C="$TEST_TMPDIR/host-app"
+mkdir -p "$PROJ_C"
+BRIDGE_DIR="$BRIDGE_DIR" bash "$CREATE" "auto-test-3" > /dev/null
+SID_C=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJ_C" bash "$JOIN" "auto-test-3" --role specialist --specialty "ui" --name hostapp)
+NL=$'\n'
+EXPECT_CC=$(jq -n --arg msg "=== BRIDGE AUTO-JOINED ===\\nProject: auto-test-3\\nSession: ${SID_C} (hostapp)\\nRole: specialist\\nSpecialty: ui\\n=== END BRIDGE ===" \
+  '{continue: true, suppressOutput: false, systemMessage: $msg}')
+EXPECT_TEXT="=== BRIDGE AUTO-JOINED ===${NL}Project: auto-test-3${NL}Session: ${SID_C} (hostapp)${NL}Role: specialist${NL}Specialty: ui${NL}=== END BRIDGE ==="
+for H in - claude-code codex devin; do
+  HN="$H"; [ "$H" = "-" ] && HN=unset
+  HOSTENV=(env -u BRIDGE_HOST); [ "$H" != "-" ] && HOSTENV=(env BRIDGE_HOST="$H")
+  OUTPUT=$("${HOSTENV[@]}" BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJ_C" bash "$AUTO_JOIN" 2>/dev/null)
+  case "$H" in
+    codex|devin)
+      assert_eq "$HN joined: hookEventName" "SessionStart" "$(jq -r '.hookSpecificOutput.hookEventName' <<<"$OUTPUT")"
+      assert_eq "$HN joined: context with real newlines" "$EXPECT_TEXT" "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUTPUT")"
+      assert_eq "$HN joined: no systemMessage" "null" "$(jq -r '.systemMessage' <<<"$OUTPUT")"
+      ;;
+    *)
+      assert_eq "$HN joined: byte-identical systemMessage form" "$EXPECT_CC" "$OUTPUT"
+      ;;
+  esac
+done
+# failure notices take the same route
+for PIDF in "$BRIDGE_DIR"/projects/*/sessions/*/{watcher,heartbeat-daemon}.pid; do
+  [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null || true
+done
+rm -rf "$BRIDGE_DIR/projects/auto-test-3"
+EXPECT_FAIL_CC=$(jq -n --arg msg "=== BRIDGE AUTO-JOIN FAILED ===\\nProject 'auto-test-3' no longer exists.\\nRun: /bridge project create auto-test-3\\n=== END BRIDGE ===" \
+  '{continue: true, suppressOutput: false, systemMessage: $msg}')
+for H in - claude-code codex devin; do
+  HN="$H"; [ "$H" = "-" ] && HN=unset
+  HOSTENV=(env -u BRIDGE_HOST); [ "$H" != "-" ] && HOSTENV=(env BRIDGE_HOST="$H")
+  OUTPUT=$("${HOSTENV[@]}" BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJ_C" bash "$AUTO_JOIN" 2>/dev/null)
+  case "$H" in
+    codex|devin)
+      assert_eq "$HN failed: context with real newlines" \
+        "=== BRIDGE AUTO-JOIN FAILED ===${NL}Project 'auto-test-3' no longer exists.${NL}Run: /bridge project create auto-test-3${NL}=== END BRIDGE ===" \
+        "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUTPUT")"
+      ;;
+    *)
+      assert_eq "$HN failed: byte-identical systemMessage form" "$EXPECT_FAIL_CC" "$OUTPUT"
+      ;;
+  esac
+done
+
 print_results

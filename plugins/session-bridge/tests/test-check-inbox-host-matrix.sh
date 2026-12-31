@@ -140,11 +140,23 @@ context_of() {
   jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$1" 2>/dev/null || printf '%s\n' "$1"
 }
 
+# standby_line <scripts-dir> — the codex-only standby instruction, verbatim.
+standby_line() {
+  printf 'Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash "%s/bridge-listen.sh" <session-id> 600; after handling a message or a timeout, run it again.' "$1"
+}
+
 # check_scripts_line <label> <host|-> <text>
 check_scripts_line() {
   local label="$1" host="$2" text="$3" line dir
   assert_contains "$label: has a bridge block" "=== END BRIDGE ===" "$text"
   line=$(grep -B1 -x '=== END BRIDGE ===' <<<"$text" | head -1 || true)
+  if [ "$host" = codex ]; then
+    # codex: the foreground-standby line follows the Bridge scripts line
+    assert_eq "$label: Standby (codex) line precedes END BRIDGE" "$(standby_line "$PLUGIN_DIR/scripts")" "$line"
+    line=$(grep -B2 -x '=== END BRIDGE ===' <<<"$text" | head -1 || true)
+  else
+    assert_eq "$label: no Standby line" "0" "$(grep -c '^Standby (' <<<"$text" || true)"
+  fi
   case "$host" in
     codex|devin)
       dir=$(sed -n 's/^Bridge scripts: "\(.*\)"$/\1/p' <<<"$line")
@@ -198,11 +210,13 @@ for H in codex devin - claude-code; do
     OUT=$(cd "$CWD" && "${HOSTENV[@]}" ${IDENV[@]+"${IDENV[@]}"} BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --drain) || RC=$?
     assert_eq "$HN $STATE: exit 0" "0" "$RC"
     assert_eq "$HN $STATE: nothing written" "$BEFORE" "$(snapshot "$BRIDGE" "$CWD")"
+    EXPECT_CTX="Bridge scripts: \"$PLUGIN_DIR/scripts\""
+    [ "$H" = codex ] && EXPECT_CTX="${EXPECT_CTX}"$'\n'"$(standby_line "$PLUGIN_DIR/scripts")"
     case "$H" in
       codex|devin)
         assert_eq "$HN $STATE: valid JSON" "yes" "$(jq -e . <<<"$OUT" >/dev/null 2>&1 && echo yes || echo no)"
         assert_eq "$HN $STATE: hookEventName" "SessionStart" "$(jq -r '.hookSpecificOutput.hookEventName' <<<"$OUT")"
-        assert_eq "$HN $STATE: context is exactly the line" "Bridge scripts: \"$PLUGIN_DIR/scripts\"" \
+        assert_eq "$HN $STATE: context is exactly the line(s)" "$EXPECT_CTX" \
           "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
         assert_dir_exists "$HN $STATE: injected dir exists" \
           "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT" | sed -n 's/^Bridge scripts: "\(.*\)"$/\1/p')"

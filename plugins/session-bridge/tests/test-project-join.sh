@@ -152,7 +152,33 @@ SID_H2=$(join_for_host host-unset -u BRIDGE_HOST)
 assert_json_field "host is unknown when BRIDGE_HOST unset" "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H2/manifest.json" '.host' "unknown"
 SID_H3=$(join_for_host host-bogus BRIDGE_HOST=bogus)
 assert_json_field "host is unknown for unrecognized BRIDGE_HOST" "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H3/manifest.json" '.host' "unknown"
-for SID_H in "$SID_H1" "$SID_H2" "$SID_H3"; do
+SID_H4=$(join_for_host host-marker -u BRIDGE_HOST CODEX_THREAD_ID=01a2-test)
+assert_json_field "host from the Codex shell marker when BRIDGE_HOST unset" "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H4/manifest.json" '.host' "codex"
+
+# --- Test D1-D2: daemons are detached into their own session (setsid) ---
+# A host that kills the caller's session or process group when the command
+# returns (Codex unified exec) must not take the watcher or heartbeat with it.
+echo ""
+echo "Test D1-D2: watcher and heartbeat-daemon run in their own session"
+sid_of() { ps -o sid= -p "$1" 2>/dev/null | tr -d ' '; }
+SD_H4="$BRIDGE_DIR/projects/test-suite/sessions/$SID_H4"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SD_H4/heartbeat-daemon.pid" ] && break; sleep 0.2; done
+W_PID=$(cat "$SD_H4/watcher.pid" 2>/dev/null || echo "")
+HB_PID=$(cat "$SD_H4/heartbeat-daemon.pid" 2>/dev/null || echo "")
+assert_eq "join: watcher is a session leader" "$W_PID" "$(sid_of "$W_PID")"
+assert_eq "join: heartbeat-daemon is a session leader" "$HB_PID" "$(sid_of "$HB_PID")"
+# resume-session restarts dead daemons the same way
+kill "$W_PID" "$HB_PID" 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$HB_PID" 2>/dev/null || break; sleep 0.2; done
+rm -f "$SD_H4/heartbeat-daemon.pid"
+BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$TEST_TMPDIR/host-marker" bash "$RESUME" > /dev/null
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SD_H4/heartbeat-daemon.pid" ] && break; sleep 0.2; done
+W_PID=$(cat "$SD_H4/watcher.pid" 2>/dev/null || echo "")
+HB_PID=$(cat "$SD_H4/heartbeat-daemon.pid" 2>/dev/null || echo "")
+assert_eq "resume: watcher is a session leader" "$W_PID" "$(sid_of "$W_PID")"
+assert_eq "resume: heartbeat-daemon is a session leader" "$HB_PID" "$(sid_of "$HB_PID")"
+
+for SID_H in "$SID_H1" "$SID_H2" "$SID_H3" "$SID_H4"; do
   for PIDF in "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H"/{watcher,heartbeat-daemon}.pid; do
     [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null || true
   done

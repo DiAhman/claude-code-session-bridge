@@ -3,8 +3,24 @@
 # Called by the SessionStart hook. Checks for .claude/bridge-role in the
 # current project directory. If found, silently rejoins the project with
 # the persisted role/specialty/name.
-# Outputs JSON for the hook system. Produces a systemMessage on successful join.
+# Outputs JSON for the hook system. Reports join success or failure: as a
+# systemMessage on Claude Code (unchanged, literal \n), and as SessionStart
+# additionalContext with real newlines on Codex and Devin, where it reaches the model.
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$SCRIPT_DIR/lib/host.sh"
+case "$(bridge_host)" in
+  codex|devin) N=$'\n' ;;
+  *) N='\n' ;;
+esac
+# notice <text> — print the hook JSON that carries <text>.
+notice() {
+  case "$(bridge_host)" in
+    codex|devin) emit_context SessionStart "$1" ;;
+    *) jq -n --arg msg "$1" '{continue: true, suppressOutput: false, systemMessage: $msg}' ;;
+  esac
+}
 
 PROJECT_DIR="${PROJECT_DIR:-$(pwd)}"
 BRIDGE_ROLE_FILE="$PROJECT_DIR/.claude/bridge-role"
@@ -27,19 +43,18 @@ BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
 
 # Verify project still exists
 if [ ! -d "$BRIDGE_DIR/projects/$PROJECT_NAME" ]; then
-  ERRMSG="=== BRIDGE AUTO-JOIN FAILED ===\nProject '${PROJECT_NAME}' no longer exists.\nRun: /bridge project create ${PROJECT_NAME}\n=== END BRIDGE ==="
-  jq -n --arg msg "$ERRMSG" '{continue: true, suppressOutput: false, systemMessage: $msg}'
+  ERRMSG="=== BRIDGE AUTO-JOIN FAILED ===${N}Project '${PROJECT_NAME}' no longer exists.${N}Run: /bridge project create ${PROJECT_NAME}${N}=== END BRIDGE ==="
+  notice "$ERRMSG"
   exit 0
 fi
 
 # Rejoin — project-join.sh reads role/specialty/name from bridge-role automatically
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 JOIN_ERR_FILE=$(mktemp /tmp/bridge-join-err.XXXXXX 2>/dev/null || echo "/tmp/bridge-join-err.$$")
 SESSION_ID=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_DIR" bash "$SCRIPT_DIR/resume-session.sh" 2>"$JOIN_ERR_FILE") || {
   DETAIL=$(head -12 "$JOIN_ERR_FILE" 2>/dev/null || echo "unknown error")
   rm -f "$JOIN_ERR_FILE" 2>/dev/null
-  ERRMSG="=== BRIDGE RESUME FAILED ===\nCould not resume session in project '${PROJECT_NAME}'.\nDetail: ${DETAIL}\nRun: /bridge project join ${PROJECT_NAME}\n=== END BRIDGE ==="
-  jq -n --arg msg "$ERRMSG" '{continue: true, suppressOutput: false, systemMessage: $msg}'
+  ERRMSG="=== BRIDGE RESUME FAILED ===${N}Could not resume session in project '${PROJECT_NAME}'.${N}Detail: ${DETAIL}${N}Run: /bridge project join ${PROJECT_NAME}${N}=== END BRIDGE ==="
+  notice "$ERRMSG"
   exit 0
 }
 rm -f "$JOIN_ERR_FILE" 2>/dev/null
@@ -57,13 +72,13 @@ for MANIFEST in "$BRIDGE_DIR/projects/$PROJECT_NAME/sessions"/*/manifest.json; d
 done
 PEER_COUNT=$((PEER_COUNT - 1))  # Exclude self
 
-MSG="=== BRIDGE AUTO-JOINED ===\nProject: ${PROJECT_NAME}\nSession: ${SESSION_ID} (${SESSION_NAME})\nRole: ${ROLE}"
+MSG="=== BRIDGE AUTO-JOINED ===${N}Project: ${PROJECT_NAME}${N}Session: ${SESSION_ID} (${SESSION_NAME})${N}Role: ${ROLE}"
 if [ -n "$SPECIALTY" ]; then
-  MSG="${MSG}\nSpecialty: ${SPECIALTY}"
+  MSG="${MSG}${N}Specialty: ${SPECIALTY}"
 fi
 if [ "$PEER_COUNT" -gt 0 ]; then
-  MSG="${MSG}\n${PEER_COUNT} peer(s) online"
+  MSG="${MSG}${N}${PEER_COUNT} peer(s) online"
 fi
-MSG="${MSG}\n=== END BRIDGE ==="
+MSG="${MSG}${N}=== END BRIDGE ==="
 
-jq -n --arg msg "$MSG" '{continue: true, suppressOutput: false, systemMessage: $msg}'
+notice "$MSG"

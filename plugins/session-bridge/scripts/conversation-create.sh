@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-CONV_ID="conv-$(set +o pipefail; LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 8)"
+CONV_ID="conv-$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-8)"
 NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
 # Format parent as JSON

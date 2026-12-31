@@ -5,7 +5,8 @@
 # suite itself does not. Intended differences from the base revision are then
 # re-applied: codex and devin add a "Bridge scripts:" line before END BRIDGE in
 # --drain and --summary-only output, and an empty --drain sends that line alone
-# instead of bare continue. unset and claude-code stay as at the base.
+# instead of bare continue. codex also adds its "Standby (codex):" line right
+# after the "Bridge scripts:" line. unset and claude-code stay as at the base.
 # Usage: bash tests/fixtures/post-compact-golden/regen.sh [<rev>]
 set -euo pipefail
 REV="${1:-8c7ce58}"
@@ -25,8 +26,20 @@ for F in "$HERE"/summary-only.codex.out "$HERE"/drain.msg.codex.out "$HERE"/drai
       -e 's|\\n=== END BRIDGE ===|\\nBridge scripts: \\"@SCRIPTS@\\"&|' "$F" > "$TMP/fixture"
   cp "$TMP/fixture" "$F"
 done
+STANDBY='Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash "@SCRIPTS@/bridge-listen.sh" <session-id> 600; after handling a message or a timeout, run it again.'
+# codex: the standby line goes after the Bridge scripts line (bare text and JSON)
+STANDBY_JSON=$(jq -n --arg s "$STANDBY" '$s' | sed 's/^"//; s/"$//')
+for F in "$HERE"/summary-only.codex.out "$HERE"/drain.msg.codex.out; do
+  SB="$STANDBY" SBJ="$STANDBY_JSON" awk '
+    BEGIN { sb = ENVIRON["SB"]; sbj = ENVIRON["SBJ"]; gsub(/&/, "\\\\&", sbj) }
+    $0 == "Bridge scripts: \"@SCRIPTS@\"" { print; print sb; next }
+    { gsub(/\\nBridge scripts: \\"@SCRIPTS@\\"/, "&\\n" sbj); print }' "$F" > "$TMP/fixture"
+  cp "$TMP/fixture" "$F"
+done
 for F in "$HERE"/drain.empty.codex.out "$HERE"/drain.empty.devin.out; do
-  jq -n --arg line 'Bridge scripts: "@SCRIPTS@"' \
+  LINE='Bridge scripts: "@SCRIPTS@"'
+  case "$F" in *codex*) LINE="$LINE"$'\n'"$STANDBY" ;; esac
+  jq -n --arg line "$LINE" \
     '{continue: true, suppressOutput: false, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $line}}' > "$F"
 done
 echo "Regenerated from $REV into $HERE"

@@ -76,7 +76,7 @@ if [ -f "$BRIDGE_SESSION_FILE" ]; then
 fi
 
 # Create new session
-SESSION_ID=$(set +o pipefail; LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 6)
+SESSION_ID=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-6)
 SESSION_DIR="$PROJECT_PATH/sessions/$SESSION_ID"
 mkdir -p "$SESSION_DIR/inbox" "$SESSION_DIR/outbox"
 
@@ -123,9 +123,14 @@ if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
 fi
 
 # Start inbox watcher in background — verify it actually started
+# Daemons go into their own session (as in ensure_producer_alive): a host that
+# kills the caller's session or process group when a command returns (Codex
+# unified exec) must not take them along. macOS has no setsid; nohup alone there.
+DETACH=(nohup)
+command -v setsid >/dev/null 2>&1 && DETACH=(setsid nohup)
 WATCHER_SCRIPT="$SCRIPT_DIR/inbox-watcher.sh"
 if [ -f "$WATCHER_SCRIPT" ]; then
-  BRIDGE_DIR="$BRIDGE_DIR" bash "$WATCHER_SCRIPT" "$SESSION_ID" "$PROJECT_NAME" >/dev/null 2>&1 &
+  BRIDGE_DIR="$BRIDGE_DIR" "${DETACH[@]}" bash "$WATCHER_SCRIPT" "$SESSION_ID" "$PROJECT_NAME" </dev/null >/dev/null 2>&1 &
   WATCHER_PID=$!
   sleep 0.1
   if kill -0 "$WATCHER_PID" 2>/dev/null; then
@@ -139,7 +144,7 @@ fi
 # Start heartbeat daemon (separate from watcher; owns the heartbeat file)
 HEARTBEAT_SCRIPT="$SCRIPT_DIR/heartbeat-daemon.sh"
 if [ -f "$HEARTBEAT_SCRIPT" ]; then
-  bash "$HEARTBEAT_SCRIPT" "$SESSION_DIR" >/dev/null 2>&1 &
+  "${DETACH[@]}" bash "$HEARTBEAT_SCRIPT" "$SESSION_DIR" </dev/null >/dev/null 2>&1 &
   HB_PID=$!
   sleep 0.1
   if kill -0 "$HB_PID" 2>/dev/null; then

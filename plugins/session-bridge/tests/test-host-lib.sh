@@ -48,6 +48,31 @@ assert_eq "aider"  "unknown" "$(with_host bridge_host_recorded "aider")"
 assert_eq "devin"  "devin"   "$(with_host bridge_host_recorded "devin")"
 
 echo ""
+echo "Test 3b: bridge_host_recorded falls back to model-shell markers"
+# rec [VAR=value...] — bridge_host_recorded with BRIDGE_HOST and every marker
+# unset, then the given assignments exported.
+rec() {
+  (
+    unset BRIDGE_HOST CLAUDECODE CODEX_THREAD_ID DEVIN_TRACEPARENT CHISEL_SESSION_DB
+    for KV in "$@"; do export "${KV?}"; done
+    bridge_host_recorded
+  )
+}
+assert_eq "no markers"                 "unknown"     "$(rec)"
+assert_eq "CLAUDECODE=1"               "claude-code" "$(rec CLAUDECODE=1)"
+assert_eq "CLAUDECODE=0"               "unknown"     "$(rec CLAUDECODE=0)"
+assert_eq "CODEX_THREAD_ID"            "codex"       "$(rec CODEX_THREAD_ID=01a2ca76-0372)"
+assert_eq "DEVIN_TRACEPARENT"          "devin"       "$(rec DEVIN_TRACEPARENT=00-abc-def-01)"
+assert_eq "CHISEL_SESSION_DB"          "devin"       "$(rec CHISEL_SESSION_DB=/x/db)"
+assert_eq "empty markers are ignored"  "unknown"     "$(rec CODEX_THREAD_ID= DEVIN_TRACEPARENT= CHISEL_SESSION_DB= CLAUDECODE=)"
+assert_eq "codex launched from Claude Code" "codex"  "$(rec CLAUDECODE=1 CODEX_THREAD_ID=x)"
+assert_eq "devin launched from Claude Code" "devin"  "$(rec CLAUDECODE=1 DEVIN_TRACEPARENT=x)"
+assert_eq "BRIDGE_HOST beats markers"  "devin"       "$(rec CODEX_THREAD_ID=x BRIDGE_HOST=devin)"
+assert_eq "unrecognized BRIDGE_HOST falls back to markers" "codex" "$(rec BRIDGE_HOST=aider CODEX_THREAD_ID=x)"
+assert_eq "bridge_host ignores markers" "claude-code" \
+  "$( (unset BRIDGE_HOST; export CODEX_THREAD_ID=x DEVIN_TRACEPARENT=y; bridge_host) )"
+
+echo ""
 echo "Test 4: emit_context is the same on every host"
 for H in claude-code codex devin; do
   OUT=$(BRIDGE_HOST="$H"; emit_context PostToolUse "hi")

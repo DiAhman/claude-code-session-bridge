@@ -34,7 +34,7 @@ if [ -f "$BRIDGE_SESSION_FILE" ]; then
 fi
 
 # Create new session
-SESSION_ID=$(set +o pipefail; LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 6)
+SESSION_ID=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-6)
 
 SESSION_DIR="$BRIDGE_DIR/sessions/$SESSION_ID"
 mkdir -p "$SESSION_DIR/inbox" "$SESSION_DIR/outbox"

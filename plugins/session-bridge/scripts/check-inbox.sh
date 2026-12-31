@@ -21,8 +21,11 @@ source "$SCRIPT_DIR/lib/host.sh"
 # --drain and summary blocks carry the resolved path for the skills to use.
 # --drain sends the line on its own when it has nothing else to say.
 SCRIPT_PATH_LINE=""
+# Codex also gets its standby launch: its TUI does not wake the model when a
+# background terminal exits, so a backgrounded listener would deliver unseen.
 case "$(bridge_host)" in
-  codex|devin) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"" ;;
+  codex) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"${NL}Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash \"${SCRIPT_DIR}/bridge-listen.sh\" <session-id> 600; after handling a message or a timeout, run it again." ;;
+  devin) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"" ;;
 esac
 
 # --- 1. Parse flags ---

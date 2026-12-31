@@ -167,9 +167,12 @@ while IFS= read -r CMD; do
   assert_eq "$LABEL: exit 0" "0" "$RC"
   case "$SHORT" in
     *check-inbox.sh*--drain*)
-      # Codex/Devin drain may also hand the model the script path (one line).
+      # Codex/Devin drain may also hand the model the script path (one line;
+      # codex adds its foreground-standby line after it).
       OUT_OK="$OUT"
-      if [ "$OUT" = '{"continue": true}' ] || jq -e --arg line "Bridge scripts: \"$PLUGIN_DIR/scripts\"" \
+      LINE="Bridge scripts: \"$PLUGIN_DIR/scripts\""
+      [ "$HOST" = codex ] && LINE="$LINE"$'\n'"Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash \"$PLUGIN_DIR/scripts/bridge-listen.sh\" <session-id> 600; after handling a message or a timeout, run it again."
+      if [ "$OUT" = '{"continue": true}' ] || jq -e --arg line "$LINE" \
         '. == {continue: true, suppressOutput: false, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $line}}' \
         <<<"$OUT" > /dev/null 2>&1; then
         OUT_OK=yes

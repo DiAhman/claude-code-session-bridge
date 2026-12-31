@@ -10,4 +10,5 @@ Active conversations:
 
 To send messages, use Bash: bash "@SCRIPTS@/send-message.sh" <peer-id> <type> "<content>" [in-reply-to]
 Bridge scripts: "@SCRIPTS@"
+Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash "@SCRIPTS@/bridge-listen.sh" <session-id> 600; after handling a message or a timeout, run it again.
 === END BRIDGE ===

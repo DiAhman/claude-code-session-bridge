@@ -86,6 +86,8 @@ Do your assigned task. While working, the `PostToolUse` hook fires `check-inbox.
 
 After finishing all work and sending results, **always** enter standby. Never sit idle at the prompt.
 
+If the injected context has a `Standby (<host>):` line, follow it instead of the background launch.
+
 ```bash
 # IMPORTANT: call this with run_in_background: true on the Bash tool
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/bridge-listen.sh" "$MY_SESSION" 0

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # tests/test-helpers.sh — Shared test assertion functions
 PASS=0; FAIL=0
+# Host markers of the shell the suite was launched from (lib/host.sh reads
+# them when BRIDGE_HOST is unset). Tests that need one set it explicitly.
+unset CLAUDECODE CODEX_THREAD_ID DEVIN_TRACEPARENT CHISEL_SESSION_DB
 
 assert_eq() {
   local desc="$1" expected="$2" actual="$3"
