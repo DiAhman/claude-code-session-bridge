@@ -1,6 +1,6 @@
 {
   "name": "session-bridge",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "Peer-to-peer communication between agent sessions (Claude Code, Devin, Codex) on the same machine",
   "hooks": "./hooks/codex-hooks.json",
   "skills": "./skills-portable/"

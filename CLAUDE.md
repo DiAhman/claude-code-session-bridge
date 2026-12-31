@@ -6,7 +6,7 @@ Fork of `PatilShreyas/claude-code-session-bridge` — peer-to-peer communication
 
 ```
 plugins/session-bridge/
-  .claude-plugin/plugin.json     # Claude Code manifest (currently v0.3.4)
+  .claude-plugin/plugin.json     # Claude Code manifest (currently v0.4.0; Codex/Devin manifests carry the same version)
   .codex-plugin/plugin.json      # Codex manifest → hooks/codex-hooks.json, skills-portable/
   .devin-plugin/plugin.json      # Devin manifest → hooks/devin-hooks.json only (exclusive)
   commands/bridge.md             # /bridge command definition
@@ -24,7 +24,7 @@ scripts/dev/build-portable-skills.sh # Regenerates skills-portable/ (repo root)
 
 ## Versioning
 
-Semantic versioning: `0.MINOR.PATCH`. Currently on `0.3.x`.
+Semantic versioning: `0.MINOR.PATCH`. Currently on `0.4.x`.
 
 - **Patch bump** (`0.2.x → 0.2.x+1`): bug fixes, new scripts, test additions, doc updates
 - **Minor bump** (`0.2.x → 0.3.0`): breaking protocol changes, new message types that break backward compat
@@ -107,7 +107,7 @@ The bidirectional, project-scoped, autonomous multi-session orchestration system
 - **SKILL.md wake-from-cold subsection** updated to reflect v0.3.3's automated SessionStart `--drain` + `bridge-listen.sh` pending-guard, and to document the `BRIDGE_STANDBY_IGNORE_PENDING=1` escape hatch. The old text told agents to look for a `pending: N` count from `--summary-only` and manually invoke `check-inbox.sh` — that described the pre-v0.3.3 mode.
 - **Test-hygiene**: `test.sh` exports `HEARTBEAT_INTERVAL=1` globally. The plan document's "reduces suite runtime by 30-60s" premise was empirically falsified (measured: full-suite runtime 2m57s → 2m58s, within noise, because test files fire-and-forget the detached daemon). Real observed benefits are (a) orphaned heartbeat-daemon lifetime bounded from up to 60s to ~1s after a test's tmpdir cleanup fires, bounding memory/process pressure under suite load, and (b) ~1s speedup on daemon-heavy tests like `test-send-message.sh` from tighter `ensure_producer_alive` startup overhead. `test-heartbeat-on-traffic.sh`'s per-invocation `HEARTBEAT_INTERVAL=60` override still takes precedence via env-var-before-command shell semantics.
 
-### v0.4.0 — agent-agnostic hosts (in progress)
+### v0.4.0 — agent-agnostic hosts (shipped)
 
 One bash + jq runtime for Claude Code, Codex CLI and Devin CLI; wire protocol unchanged (2.0). Spec: `docs/superpowers/specs/2026-12-30-v0.4.0-agent-agnostic-hosts-design.md`. Probe evidence: `docs/superpowers/specs/2026-12-30-v0.4.0-phase0-findings.md`. See README "Hosts" for install, trust and sandbox setup.
 

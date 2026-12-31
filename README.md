@@ -1,12 +1,12 @@
 <p align="center">
   <h1 align="center">session-bridge</h1>
   <p align="center">
-    <strong>Let your Claude Code sessions work together</strong>
+    <strong>Let your agent sessions work together — Claude Code, Codex, Devin</strong>
   </p>
   <p align="center">
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-    <img src="https://img.shields.io/badge/tests-353%20passing-brightgreen" alt="Tests">
-    <img src="https://img.shields.io/badge/version-0.2.21-blue" alt="Version 0.2.21">
+    <img src="https://img.shields.io/badge/tests-1380%20passing-brightgreen" alt="Tests">
+    <img src="https://img.shields.io/badge/version-0.4.0-blue" alt="Version 0.4.0">
   </p>
   <p align="center">
     <a href="#how-it-works">How It Works</a> &middot;
