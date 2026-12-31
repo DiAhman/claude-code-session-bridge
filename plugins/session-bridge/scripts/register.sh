@@ -12,6 +12,10 @@ PROJECT_DIR="${PROJECT_DIR:-$(pwd)}"
 PROJECT_NAME=$(basename "$PROJECT_DIR")
 BRIDGE_SESSION_FILE="$PROJECT_DIR/.claude/bridge-session"
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/host.sh
+source "$SCRIPT_DIR/lib/host.sh"
+
 # Reuse existing session if the bridge-session file exists and points to a valid session
 if [ -f "$BRIDGE_SESSION_FILE" ]; then
   EXISTING_ID=$(cat "$BRIDGE_SESSION_FILE")
@@ -37,17 +41,22 @@ mkdir -p "$SESSION_DIR/inbox" "$SESSION_DIR/outbox"
 
 NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 MANIFEST_TMP=$(mktemp "$SESSION_DIR/manifest.XXXXXX")
-cat > "$MANIFEST_TMP" <<MANIFEST
-{
-  "sessionId": "$SESSION_ID",
-  "projectName": "$PROJECT_NAME",
-  "projectPath": "$PROJECT_DIR",
-  "startedAt": "$NOW",
-  "lastHeartbeat": "$NOW",
-  "status": "active",
-  "capabilities": ["query", "context-dump", "conversation"]
-}
-MANIFEST
+jq -n \
+  --arg sid "$SESSION_ID" \
+  --arg pname "$PROJECT_NAME" \
+  --arg ppath "$PROJECT_DIR" \
+  --arg now "$NOW" \
+  --arg host "$(bridge_host_recorded)" \
+  '{
+    sessionId: $sid,
+    projectName: $pname,
+    projectPath: $ppath,
+    startedAt: $now,
+    lastHeartbeat: $now,
+    status: "active",
+    host: $host,
+    capabilities: ["query", "context-dump", "conversation"]
+  }' > "$MANIFEST_TMP" || { rm -f "$MANIFEST_TMP"; exit 1; }
 mv "$MANIFEST_TMP" "$SESSION_DIR/manifest.json" || { rm -f "$MANIFEST_TMP"; exit 1; }
 
 mkdir -p "$PROJECT_DIR/.claude"

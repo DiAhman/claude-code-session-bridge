@@ -49,11 +49,12 @@ MANIFEST="$SESSION_DIR/manifest.json"
 # and falsely marks the session as stale.
 set_status "$MANIFEST" "offline"
 
-# Step 2: kill heartbeat-daemon
+# Step 2: kill heartbeat-daemon. PID files can hold a reused PID, or one written
+# from another PID namespace, so only kill a process running the expected script.
 HB_PID_FILE="$SESSION_DIR/heartbeat-daemon.pid"
 if [ -f "$HB_PID_FILE" ]; then
   HB_PID=$(cat "$HB_PID_FILE" 2>/dev/null || echo "")
-  if [ -n "$HB_PID" ] && kill -0 "$HB_PID" 2>/dev/null; then
+  if is_producer_alive "$HB_PID"; then
     kill "$HB_PID" 2>/dev/null || true
   fi
 fi
@@ -62,7 +63,7 @@ fi
 WATCHER_PID_FILE="$SESSION_DIR/watcher.pid"
 if [ -f "$WATCHER_PID_FILE" ]; then
   W_PID=$(cat "$WATCHER_PID_FILE" 2>/dev/null || echo "")
-  if [ -n "$W_PID" ] && kill -0 "$W_PID" 2>/dev/null; then
+  if is_producer_alive "$W_PID" 'inbox-watcher\.sh'; then
     kill "$W_PID" 2>/dev/null || true
   fi
 fi

@@ -225,8 +225,9 @@ echo ""
 echo "Test 16: ensure_producer_alive spawns heartbeat-daemon when PID file missing"
 BRIDGE_DIR_16="$TEST_TMPDIR/bridge16"
 SESSION_DIR_16=$(setup_project_session "$BRIDGE_DIR_16" "proj16" "epa016" "specialist" "s16")
-# setup_project_session writes "0" to heartbeat-daemon.pid — remove it to simulate "no daemon"
-rm -f "$SESSION_DIR_16/heartbeat-daemon.pid"
+# setup_project_session writes "0" to heartbeat-daemon.pid — remove it to simulate "no daemon".
+# The heartbeat goes too: a fresh one means "producer alive" and suppresses the spawn.
+rm -f "$SESSION_DIR_16/heartbeat-daemon.pid" "$SESSION_DIR_16/heartbeat"
 
 # C3(a): the call must return promptly — it must NOT block on the spawned
 # daemon's lifetime (the daemon loops forever on a 60s-default sleep).
@@ -285,11 +286,12 @@ echo ""
 echo "Test 17: ensure_producer_alive does not relaunch when daemon already alive"
 BRIDGE_DIR_17="$TEST_TMPDIR/bridge17"
 SESSION_DIR_17=$(setup_project_session "$BRIDGE_DIR_17" "proj17" "epa017" "specialist" "s17")
-rm -f "$SESSION_DIR_17/heartbeat-daemon.pid"
+rm -f "$SESSION_DIR_17/heartbeat-daemon.pid" "$SESSION_DIR_17/heartbeat"
 # First call: spawns (PID file guaranteed to exist immediately after, per C3(c))
 ensure_producer_alive "$SESSION_DIR_17"
 FIRST_PID=$(cat "$SESSION_DIR_17/heartbeat-daemon.pid" 2>/dev/null || echo "")
 # Second call: must be a no-op (PID still alive)
+rm -f "$SESSION_DIR_17/heartbeat"
 ensure_producer_alive "$SESSION_DIR_17"
 SECOND_PID=$(cat "$SESSION_DIR_17/heartbeat-daemon.pid" 2>/dev/null || echo "")
 assert_eq "PID unchanged after second ensure_producer_alive" "$FIRST_PID" "$SECOND_PID"
@@ -304,8 +306,9 @@ echo ""
 echo "Test 18: ensure_producer_alive spawn-at-most-one under concurrent calls"
 BRIDGE_DIR_18="$TEST_TMPDIR/bridge18"
 SESSION_DIR_18=$(setup_project_session "$BRIDGE_DIR_18" "proj18" "epa018" "specialist" "s18")
-# setup_project_session writes "0" to heartbeat-daemon.pid — remove it to simulate "no daemon"
-rm -f "$SESSION_DIR_18/heartbeat-daemon.pid"
+# setup_project_session writes "0" to heartbeat-daemon.pid — remove it to simulate "no daemon".
+# The heartbeat goes too: a fresh one means "producer alive" and suppresses the spawn.
+rm -f "$SESSION_DIR_18/heartbeat-daemon.pid" "$SESSION_DIR_18/heartbeat"
 
 # Fire 5 concurrent ensure_producer_alive calls against the same session-dir.
 # Without the flock mutex, multiple callers could each observe "dead" between

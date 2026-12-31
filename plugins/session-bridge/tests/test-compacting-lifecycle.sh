@@ -14,7 +14,16 @@ LIST_PEERS="$PLUGIN_DIR/scripts/list-peers.sh"
 SEND_MSG="$PLUGIN_DIR/scripts/send-message.sh"
 
 TEST_TMPDIR=$(mktemp -d)
-trap 'rm -rf "$TEST_TMPDIR"' EXIT
+# Test 17 runs resume-session.sh, which starts a watcher and a heartbeat daemon.
+cleanup() {
+  local f
+  for f in "$TEST_TMPDIR"/bridge/projects/*/sessions/ggg777/{watcher,heartbeat-daemon}.pid; do
+    [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null || true
+  done
+  pkill -f "$TEST_TMPDIR" 2>/dev/null || true
+  rm -rf "$TEST_TMPDIR"
+}
+trap cleanup EXIT
 
 BRIDGE_DIR="$TEST_TMPDIR/bridge"
 
@@ -231,5 +240,21 @@ OUT=$(cd "$FILE_PROJ" && env -u BRIDGE_SESSION_ID -u BRIDGE_HOST -u PROJECT_DIR 
   BRIDGE_DIR="$BRIDGE_DIR" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" bash -c "$CC_CMD" </dev/null 2>&1) || RC=$?
 assert_json_field "claude flow: SessionStart(compact) resets to normal" "$SDIR3/manifest.json" '.lifecycle' "normal"
 assert_eq "claude flow: hook silent, exit 0" "0:" "$RC:$OUT"
+
+echo ""
+echo "Test 17: resume-session.sh resets lifecycle to normal"
+SID5="ggg777"
+SDIR5=$(setup_project_session "$BRIDGE_DIR" "proj-pc" "$SID5" "specialist" "Spec Five")
+RESUME_PROJ="$TEST_TMPDIR/resume-proj"
+mkdir -p "$RESUME_PROJ/.claude"
+printf '%s' "$SID5" > "$RESUME_PROJ/.claude/bridge-session"
+jq -n '{project: "proj-pc", role: "specialist", specialty: "", name: "Spec Five"}' > "$RESUME_PROJ/.claude/bridge-role"
+BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="$SID5" bash "$PRE_COMPACT"
+assert_json_field "precondition: compacting before resume" "$SDIR5/manifest.json" '.lifecycle' "compacting"
+# The helper's placeholder PID "0" passes kill -0, so resume would keep it and
+# cleanup would then signal the whole process group.
+rm -f "$SDIR5/heartbeat-daemon.pid"
+BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$RESUME_PROJ" bash "$PLUGIN_DIR/scripts/resume-session.sh" >/dev/null
+assert_json_field "resume resets lifecycle" "$SDIR5/manifest.json" '.lifecycle' "normal"
 
 print_results

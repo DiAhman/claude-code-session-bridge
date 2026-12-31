@@ -66,7 +66,7 @@ jq --arg hb "$NOW" \
    --arg spec "$SAVED_SPEC" \
    --arg name "$SAVED_NAME" \
    --arg host "$(bridge_host_recorded)" \
-   '.lastHeartbeat = $hb | .status = $status | .role = (if $role == "" then .role else $role end) | .specialty = (if $spec == "" then .specialty else $spec end) | .projectName = (if $name == "" then .projectName else $name end) | if $host == "unknown" then . else .host = $host end' \
+   '.lastHeartbeat = $hb | .status = $status | .lifecycle = "normal" | .role = (if $role == "" then .role else $role end) | .specialty = (if $spec == "" then .specialty else $spec end) | .projectName = (if $name == "" then .projectName else $name end) | if $host == "unknown" then . else .host = $host end' \
    "$MANIFEST" > "$TMP" && mv "$TMP" "$MANIFEST" || { rm -f "$TMP"; exit 1; }
 
 # Restart inbox-watcher if dead

@@ -121,4 +121,15 @@ else
   echo "  FAIL: heartbeat not updated"; FAIL=$((FAIL + 1))
 fi
 
+# --- Test 10: manifest records the agent host ---
+echo ""
+echo "Test 10: manifest host comes from BRIDGE_HOST, else unknown"
+PROJECT_H1="$TEST_TMPDIR/host-devin"
+PROJECT_H2="$TEST_TMPDIR/host-unset"
+mkdir -p "$PROJECT_H1" "$PROJECT_H2"
+ID_H1=$(BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_H1" bash "$REGISTER")
+ID_H2=$(env -u BRIDGE_HOST BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_H2" bash "$REGISTER")
+assert_json_field "BRIDGE_HOST=devin recorded" "$BRIDGE_DIR/sessions/$ID_H1/manifest.json" '.host' "devin"
+assert_json_field "unset BRIDGE_HOST records unknown" "$BRIDGE_DIR/sessions/$ID_H2/manifest.json" '.host' "unknown"
+
 print_results

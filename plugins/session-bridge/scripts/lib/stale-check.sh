@@ -3,12 +3,16 @@
 # Sourced by send-message.sh and list-peers.sh.
 # Functions:
 #   get_heartbeat_age <heartbeat-file>     → echoes age in seconds (or 99999999 if missing)
-#   is_producer_alive <pid>                 → exit 0 if alive AND cmdline matches heartbeat-daemon
+#   heartbeat_is_fresh <session-dir>        → exit 0 if heartbeat is younger than
+#                                              2 * HEARTBEAT_INTERVAL + 5 seconds
+#   is_producer_alive <pid> [script-regex]  → exit 0 if alive AND cmdline runs that script
+#                                              (default: heartbeat-daemon.sh)
 #   is_stale <session-dir> <threshold-sec>  → exit 0 if session is stale
 #   set_status <manifest-file> <new-status> → atomic manifest update
 #   write_heartbeat <session-dir>           → atomic mktemp+mv timestamp write
 #   set_lifecycle <manifest-file> <value>   → atomic manifest .lifecycle update
-#   ensure_producer_alive <session-dir>     → relaunch heartbeat-daemon if PID dead/missing
+#   ensure_producer_alive <session-dir>     → relaunch heartbeat-daemon if heartbeat is
+#                                              not fresh AND PID dead/missing
 #                                              (spawn-at-most-one via flock on a dedicated
 #                                              .lock file — safe under concurrent callers)
 
@@ -36,17 +40,24 @@ get_heartbeat_age() {
   echo $((NOW_EPOCH - HB_EPOCH))
 }
 
+heartbeat_is_fresh() {
+  local AGE
+  AGE=$(get_heartbeat_age "$1/heartbeat")
+  [ "$AGE" -lt $((2 * ${HEARTBEAT_INTERVAL:-60} + 5)) ]
+}
+
 is_producer_alive() {
   local PID="$1"
+  local SCRIPT_RE="${2:-heartbeat-daemon\.sh}"
   [ -z "$PID" ] && return 1
   kill -0 "$PID" 2>/dev/null || return 1
-  # Defensive: verify the PID is actually our heartbeat-daemon (guards against PID reuse)
+  # Defensive: verify the PID is actually running our script (guards against PID reuse)
   if [ -r "/proc/$PID/cmdline" ]; then
     # Linux: read /proc/<pid>/cmdline (null-separated)
-    { tr '\0' ' ' < "/proc/$PID/cmdline"; } 2>/dev/null | grep -qE "(^|/| )heartbeat-daemon\.sh( |$)"
+    { tr '\0' ' ' < "/proc/$PID/cmdline"; } 2>/dev/null | grep -qE "(^|/| )${SCRIPT_RE}( |$)"
   else
     # macOS: use ps
-    ps -p "$PID" -o command= 2>/dev/null | grep -qE "(^|/| )heartbeat-daemon\.sh( |$)"
+    ps -p "$PID" -o command= 2>/dev/null | grep -qE "(^|/| )${SCRIPT_RE}( |$)"
   fi
 }
 
@@ -115,6 +126,11 @@ ensure_producer_alive() {
   local PID_FILE="$SESSION_DIR/heartbeat-daemon.pid"
   local LOCK_FILE="$SESSION_DIR/heartbeat-daemon.lock"
   local PID=""
+
+  # A fresh heartbeat means a producer is running, even if its PID is invisible
+  # from here (sandboxed PID namespace). Spawning would add a duplicate and
+  # overwrite the PID file with a namespace-local PID.
+  heartbeat_is_fresh "$SESSION_DIR" && return 0
 
   # Fast path: daemon already alive — cheap check, no lock needed.
   [ -f "$PID_FILE" ] && PID=$(cat "$PID_FILE" 2>/dev/null)

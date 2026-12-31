@@ -88,6 +88,9 @@ HEAL_RCP=$(setup_project_session "$BRIDGE_DIR" "proj-y" "heal02" "specialist" "R
 PRE_PID=$(cat "$HEAL_SND/heartbeat-daemon.pid")
 assert_eq "pre-send pid file is '0' (dead)" "0" "$PRE_PID"
 
+# A fresh heartbeat means "producer alive", so age it past the freshness window.
+printf '%s' "$STALE_TS" > "$HEAL_SND/heartbeat"
+
 HEARTBEAT_INTERVAL=60 BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="heal01" \
   bash "$SEND_MSG" "heal02" ping "wake the daemon" > /dev/null
 
