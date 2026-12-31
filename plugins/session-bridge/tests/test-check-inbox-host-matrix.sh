@@ -189,6 +189,13 @@ done
 # --- --drain with nothing to deliver still hands codex/devin the script path ---
 # snapshot <dir...> — every path with its size and mtime, to detect any write.
 snapshot() { find "$@" -printf '%p %s %T@\n' 2>/dev/null | sort; }
+# snapshot_msgs <sid> <dirs...> — snapshot minus what check-inbox's producer
+# self-heal writes for a registered session: the daemons' own files, and the
+# session dir's mtime that changes when they appear.
+snapshot_msgs() {
+  local SID="$1"; shift
+  snapshot "$@" | grep -vE "/sessions/$SID( |/(heartbeat|heartbeat-daemon\.[a-z]+|watcher\.(pid|lock)|bridge-listen\.log) )" || true
+}
 
 for H in codex devin - claude-code; do
   HN="$H"; [ "$H" = "-" ] && HN=unset
@@ -205,11 +212,21 @@ for H in codex devin - claude-code; do
       registered-empty) IDENV=("BRIDGE_SESSION_ID=$SID_B") ;;
       stale-session) IDENV=("BRIDGE_SESSION_ID=gone00") ;;
     esac
-    BEFORE=$(snapshot "$BRIDGE" "$CWD")
+    if [ "$STATE" = registered-empty ]; then
+      BEFORE=$(snapshot_msgs "$SID_B" "$BRIDGE" "$CWD")
+    else
+      BEFORE=$(snapshot "$BRIDGE" "$CWD")
+    fi
     RC=0
     OUT=$(cd "$CWD" && "${HOSTENV[@]}" ${IDENV[@]+"${IDENV[@]}"} BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --drain) || RC=$?
     assert_eq "$HN $STATE: exit 0" "0" "$RC"
-    assert_eq "$HN $STATE: nothing written" "$BEFORE" "$(snapshot "$BRIDGE" "$CWD")"
+    if [ "$STATE" = registered-empty ]; then
+      # Self-heal relaunches the producers; nothing else may change.
+      assert_eq "$HN $STATE: nothing written but producer files" "$BEFORE" "$(snapshot_msgs "$SID_B" "$BRIDGE" "$CWD")"
+      kill_watchers "$BRIDGE"
+    else
+      assert_eq "$HN $STATE: nothing written" "$BEFORE" "$(snapshot "$BRIDGE" "$CWD")"
+    fi
     EXPECT_CTX="Bridge scripts: \"$PLUGIN_DIR/scripts\""
     [ "$H" = codex ] && EXPECT_CTX="${EXPECT_CTX}"$'\n'"$(standby_line "$PLUGIN_DIR/scripts")"
     case "$H" in

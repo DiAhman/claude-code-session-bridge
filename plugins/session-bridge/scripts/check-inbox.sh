@@ -17,6 +17,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NL=$'\n'  # line break for the injected bridge text; message content is never escape-expanded
 source "$SCRIPT_DIR/lib/host.sh"
+# shellcheck source=lib/stale-check.sh
+source "$SCRIPT_DIR/lib/stale-check.sh"
 # Codex and Devin leave CLAUDE_PLUGIN_ROOT unset in the model's shell, so their
 # --drain and summary blocks carry the resolved path for the skills to use.
 # --drain sends the line on its own when it has nothing else to say.
@@ -280,6 +282,23 @@ if [ "$RATE_LIMITED" = true ] && [ -n "$MY_SESSION_ID" ]; then
     fi
   fi
   echo "$NOW_EPOCH" > "$LAST_CHECK_FILE"
+fi
+
+# --- 4a. Producer self-heal (Default, --rate-limited, --drain) ---
+# Hooks run outside any sandbox. A join that the model ran inside one (Codex)
+# loses its heartbeat-daemon and inbox-watcher when the command's PID namespace
+# ends, so the hook relaunches them. Best-effort: output discarded, errors
+# ignored, active/stale project sessions only. Not Stop or --summary-only.
+if [ "$STOP_HOOK" = false ] && [ "$SUMMARY_ONLY" = false ] \
+  && [ -n "$MY_PROJECT_ID" ] && [ -n "$MY_SESSION_ID" ]; then
+  _HEAL_DIR="$BRIDGE_DIR/projects/$MY_PROJECT_ID/sessions/$MY_SESSION_ID"
+  case "$(jq -r '.status // ""' "$_HEAL_DIR/manifest.json" 2>/dev/null || true)" in
+    active|stale)
+      ( ensure_producer_alive "$_HEAL_DIR" --host-view || true
+        ensure_watcher_alive "$_HEAL_DIR" "$MY_SESSION_ID" "$MY_PROJECT_ID" --host-view || true
+      ) </dev/null >/dev/null 2>&1 || true
+      ;;
+  esac
 fi
 
 # --- 4b. Stop hook safety counter (prevents infinite block loops) ---

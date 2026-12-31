@@ -13,10 +13,18 @@
 #   set_status <manifest-file> <new-status> → atomic manifest update
 #   write_heartbeat <session-dir>           → atomic mktemp+mv timestamp write
 #   set_lifecycle <manifest-file> <value>   → atomic manifest .lifecycle update
-#   ensure_producer_alive <session-dir>     → relaunch heartbeat-daemon if its tick is
+#   ensure_producer_alive <session-dir> [--host-view]
+#                                            → relaunch heartbeat-daemon if its tick is
 #                                              not fresh AND PID dead/missing
 #                                              (spawn-at-most-one via flock on a dedicated
-#                                              .lock file — safe under concurrent callers)
+#                                              .lock file — safe under concurrent callers).
+#                                              --host-view: the caller sees every PID (a
+#                                              hook, outside any sandbox), so a fresh tick
+#                                              is not trusted; liveness is an anchored
+#                                              process check instead.
+#   ensure_watcher_alive <session-dir> <session-id> <project-id> [--host-view]
+#                                            → relaunch inbox-watcher.sh if none runs for
+#                                              this session (same lock and detach rules)
 
 get_heartbeat_age() {
   local HB_FILE="$1"
@@ -130,21 +138,47 @@ set_lifecycle() {
     || { rm -f "$TMP"; return 1; }
 }
 
+# _producer_running <regex> <anchor> [<anchor2>] — exit 0 if some process runs
+# that program with the anchor(s) as literal arguments. For --host-view callers,
+# who see sandboxed processes too, so a pid file is not needed to find them.
+_producer_running() {
+  local RE="$1" A1="$2" A2="${3:-}" P
+  command -v pgrep >/dev/null 2>&1 || return 1
+  for P in $(pgrep -f "$RE" 2>/dev/null || true); do
+    is_producer_alive "$P" "$RE" "$A1" || continue
+    [ -z "$A2" ] || is_producer_alive "$P" "$RE" "$A2" || continue
+    return 0
+  done
+  return 1
+}
+
 ensure_producer_alive() {
   local SESSION_DIR="$1"
+  local HOST_VIEW="${2:-}"
   local PID_FILE="$SESSION_DIR/heartbeat-daemon.pid"
   local LOCK_FILE="$SESSION_DIR/heartbeat-daemon.lock"
   local PID=""
 
-  # A fresh daemon tick means a producer is running, even if its PID is invisible
-  # from here (sandboxed PID namespace). Spawning would add a duplicate and
-  # overwrite the PID file with a namespace-local PID.
-  heartbeat_is_fresh "$SESSION_DIR" && return 0
+  if [ "$HOST_VIEW" = --host-view ]; then
+    # A hook sees every PID, so an anchored process check is ground truth. The
+    # tick is not: a daemon killed with its sandbox's PID namespace leaves a
+    # fresh one behind.
+    [ -f "$PID_FILE" ] && PID=$(cat "$PID_FILE" 2>/dev/null)
+    if [ -n "$PID" ] && is_producer_alive "$PID" 'heartbeat-daemon\.sh' "$SESSION_DIR"; then
+      return 0
+    fi
+    _producer_running 'heartbeat-daemon\.sh' "$SESSION_DIR" && return 0
+  else
+    # A fresh daemon tick means a producer is running, even if its PID is invisible
+    # from here (sandboxed PID namespace). Spawning would add a duplicate and
+    # overwrite the PID file with a namespace-local PID.
+    heartbeat_is_fresh "$SESSION_DIR" && return 0
 
-  # Fast path: daemon already alive — cheap check, no lock needed.
-  [ -f "$PID_FILE" ] && PID=$(cat "$PID_FILE" 2>/dev/null)
-  if [ -n "$PID" ] && is_producer_alive "$PID"; then
-    return 0
+    # Fast path: daemon already alive — cheap check, no lock needed.
+    [ -f "$PID_FILE" ] && PID=$(cat "$PID_FILE" 2>/dev/null)
+    if [ -n "$PID" ] && is_producer_alive "$PID"; then
+      return 0
+    fi
   fi
 
   # Slow path: producer looks dead/missing. Serialize spawn attempts via
@@ -162,6 +196,9 @@ ensure_producer_alive() {
     local RECHECK_PID=""
     [ -f "$PID_FILE" ] && RECHECK_PID=$(cat "$PID_FILE" 2>/dev/null)
     if [ -n "$RECHECK_PID" ] && is_producer_alive "$RECHECK_PID"; then
+      exit 0
+    fi
+    if [ "$HOST_VIEW" = --host-view ] && _producer_running 'heartbeat-daemon\.sh' "$SESSION_DIR"; then
       exit 0
     fi
 
@@ -202,4 +239,54 @@ ensure_producer_alive() {
     done
     exit 0
   ) 200>"$LOCK_FILE"
+}
+
+ensure_watcher_alive() {
+  local SESSION_DIR="$1" SID="$2" PROJ="$3" HOST_VIEW="${4:-}"
+  local PID_FILE="$SESSION_DIR/watcher.pid"
+  local LOCK_FILE="$SESSION_DIR/watcher.lock"
+  local PID=""
+  [ -n "$SID" ] && [ -n "$PROJ" ] && [ -d "$SESSION_DIR" ] || return 1
+
+  [ -f "$PID_FILE" ] && PID=$(cat "$PID_FILE" 2>/dev/null)
+  if [ -n "$PID" ] && is_producer_alive "$PID" 'inbox-watcher\.sh' "$SID" \
+    && is_producer_alive "$PID" 'inbox-watcher\.sh' "$PROJ"; then
+    return 0
+  fi
+  if [ "$HOST_VIEW" = --host-view ] && _producer_running 'inbox-watcher\.sh' "$SID" "$PROJ"; then
+    return 0
+  fi
+
+  # Same spawn-at-most-one rule as ensure_producer_alive: flock, re-check, spawn.
+  (
+    flock -x 201
+
+    local RECHECK_PID=""
+    [ -f "$PID_FILE" ] && RECHECK_PID=$(cat "$PID_FILE" 2>/dev/null)
+    if [ -n "$RECHECK_PID" ] && is_producer_alive "$RECHECK_PID" 'inbox-watcher\.sh' "$SID" \
+      && is_producer_alive "$RECHECK_PID" 'inbox-watcher\.sh' "$PROJ"; then
+      exit 0
+    fi
+    if [ "$HOST_VIEW" = --host-view ] && _producer_running 'inbox-watcher\.sh' "$SID" "$PROJ"; then
+      exit 0
+    fi
+
+    local LIB_DIR SCRIPT_DIR WATCHER NEW_PID
+    LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    SCRIPT_DIR="$(cd "$LIB_DIR/.." && pwd)"
+    WATCHER="$SCRIPT_DIR/inbox-watcher.sh"
+    [ -f "$WATCHER" ] || exit 1
+    # Own session (setsid) so a host that kills the caller's session or group
+    # does not take the watcher along; nohup alone where setsid is missing.
+    local DETACH=(nohup)
+    command -v setsid >/dev/null 2>&1 && DETACH=(setsid nohup)
+    BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}" "${DETACH[@]}" \
+      bash "$WATCHER" "$SID" "$PROJ" </dev/null >/dev/null 2>&1 201>&- &
+    NEW_PID=$!
+    disown "$NEW_PID" 2>/dev/null || true
+    sleep 0.1
+    kill -0 "$NEW_PID" 2>/dev/null || exit 1
+    echo "$NEW_PID" > "$PID_FILE"
+    exit 0
+  ) 201>"$LOCK_FILE"
 }

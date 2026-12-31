@@ -69,25 +69,17 @@ jq --arg hb "$NOW" \
    '.lastHeartbeat = $hb | .status = $status | .lifecycle = "normal" | .role = (if $role == "" then .role else $role end) | .specialty = (if $spec == "" then .specialty else $spec end) | .projectName = (if $name == "" then .projectName else $name end) | if $host == "unknown" then . else .host = $host end' \
    "$MANIFEST" > "$TMP" && mv "$TMP" "$MANIFEST" || { rm -f "$TMP"; exit 1; }
 
-# Restart inbox-watcher if dead
+# Restart inbox-watcher if dead (lib/stale-check.sh: anchored liveness check,
+# flock, detached relaunch, watcher.pid). Shared with check-inbox.sh's self-heal.
+# shellcheck source=lib/stale-check.sh
+source "$SCRIPT_DIR/lib/stale-check.sh"
+ensure_watcher_alive "$SESSION_DIR" "$SESSION_ID" "$PROJECT_NAME" || true
+
 # Daemons go into their own session (as in ensure_producer_alive): a host that
 # kills the caller's session or process group when a command returns (Codex
 # unified exec) must not take them along. macOS has no setsid; nohup alone there.
 DETACH=(nohup)
 command -v setsid >/dev/null 2>&1 && DETACH=(setsid nohup)
-WATCHER_SCRIPT="$SCRIPT_DIR/inbox-watcher.sh"
-WATCHER_PID_FILE="$SESSION_DIR/watcher.pid"
-NEED_WATCHER=true
-if [ -f "$WATCHER_PID_FILE" ]; then
-  OLD_W_PID=$(cat "$WATCHER_PID_FILE" 2>/dev/null || echo "")
-  [ -n "$OLD_W_PID" ] && kill -0 "$OLD_W_PID" 2>/dev/null && NEED_WATCHER=false
-fi
-if [ "$NEED_WATCHER" = true ] && [ -f "$WATCHER_SCRIPT" ]; then
-  BRIDGE_DIR="$BRIDGE_DIR" "${DETACH[@]}" bash "$WATCHER_SCRIPT" "$SESSION_ID" "$PROJECT_NAME" </dev/null >/dev/null 2>&1 &
-  W_PID=$!
-  sleep 0.1
-  kill -0 "$W_PID" 2>/dev/null && echo "$W_PID" > "$WATCHER_PID_FILE" && disown "$W_PID" 2>/dev/null || true
-fi
 
 # Restart heartbeat-daemon if dead
 HEARTBEAT_SCRIPT="$SCRIPT_DIR/heartbeat-daemon.sh"
