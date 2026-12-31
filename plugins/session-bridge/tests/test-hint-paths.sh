@@ -44,11 +44,9 @@ assert_hint() {
   fi
 }
 
-# The command printed after "To respond: ". Message text joins its lines with a
-# literal backslash-n, so the command ends at the first one.
+# The command printed on the "To respond: " line.
 respond_command() {
-  local TEXT="${1#*To respond: }"
-  printf '%s' "${TEXT%%\\n*}"
+  printf '%s\n' "$1" | sed -n 's/^To respond: //p'
 }
 
 # Run a printed command verbatim and check that the response reaches the inbox.

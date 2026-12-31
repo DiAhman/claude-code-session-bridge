@@ -10,6 +10,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NL=$'\n'  # line break for the injected bridge text; message content is never escape-expanded
 source "$SCRIPT_DIR/lib/host.sh"
 
 # --- 1. Parse flags ---
@@ -229,7 +230,7 @@ if [ "$SUMMARY_ONLY" = true ]; then
         fi
       fi
       SSTATUS=$(jq -r '.status // "unknown"' "$MANIFEST")
-      SESSION_INFO="${SESSION_INFO}\n- ${SNAME} (${SID}) [${SROLE}, ${SSTATUS}]"
+      SESSION_INFO="${SESSION_INFO}${NL}- ${SNAME} (${SID}) [${SROLE}, ${SSTATUS}]"
     done
 
     # --- Stale-conversation filter (v0.3.3 — PreCompact bloat, v0.3.2 ledger) ---
@@ -262,22 +263,22 @@ if [ "$SUMMARY_ONLY" = true ]; then
         fi
         CID=$(jq -r '.conversationId' "$CONV_FILE")
         CTOPIC=$(jq -r '.topic' "$CONV_FILE")
-        CONV_INFO="${CONV_INFO}\n- ${CID}: ${CTOPIC} [${CSTATUS}]"
+        CONV_INFO="${CONV_INFO}${NL}- ${CID}: ${CTOPIC} [${CSTATUS}]"
       done
     fi
 
-    SUMMARY="=== CLAUDE BRIDGE STATE ===\nProject: ${MY_PROJECT_ID}\nSession: ${MY_SESSION_ID}\nActive sessions:${SESSION_INFO}"
+    SUMMARY="=== CLAUDE BRIDGE STATE ===${NL}Project: ${MY_PROJECT_ID}${NL}Session: ${MY_SESSION_ID}${NL}Active sessions:${SESSION_INFO}"
     if [ -n "$CONV_INFO" ]; then
-      SUMMARY="${SUMMARY}\n\nActive conversations:${CONV_INFO}"
+      SUMMARY="${SUMMARY}${NL}${NL}Active conversations:${CONV_INFO}"
     fi
-    SUMMARY="${SUMMARY}\n\nTo send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]\n=== END BRIDGE ==="
+    SUMMARY="${SUMMARY}${NL}${NL}To send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]${NL}=== END BRIDGE ==="
   else
     # Legacy: scan all sessions
     for MANIFEST in "$SESSIONS_DIR"/*/manifest.json; do
       [ -f "$MANIFEST" ] || continue
       SID=$(jq -r '.sessionId' "$MANIFEST")
       SNAME=$(jq -r '.projectName' "$MANIFEST")
-      SESSION_INFO="${SESSION_INFO}\n- ${SNAME} (${SID})"
+      SESSION_INFO="${SESSION_INFO}${NL}- ${SNAME} (${SID})"
     done
 
     if [ -z "$SESSION_INFO" ]; then
@@ -285,7 +286,7 @@ if [ "$SUMMARY_ONLY" = true ]; then
       exit 0
     fi
 
-    SUMMARY="=== CLAUDE BRIDGE STATE ===\nActive sessions:${SESSION_INFO}\n\nTo send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]\n=== END BRIDGE ==="
+    SUMMARY="=== CLAUDE BRIDGE STATE ===${NL}Active sessions:${SESSION_INFO}${NL}${NL}To send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]${NL}=== END BRIDGE ==="
   fi
 
   # NOTE (updated 2026-08-05 for v0.3.4): PreCompact's hook executor uses
@@ -353,21 +354,21 @@ if [ -n "$MY_PROJECT_ID" ]; then
 
       TO_NAME="$SESSION_NAME"
 
-      ALL_MESSAGES="${ALL_MESSAGES}\n--- Message for '${TO_NAME}' (${TO_ID}) from '${FROM_PROJECT}' (${FROM_ID}) [${MSG_TYPE}] ---"
-      ALL_MESSAGES="${ALL_MESSAGES}\nMessage ID: ${MSG_ID}"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}--- Message for '${TO_NAME}' (${TO_ID}) from '${FROM_PROJECT}' (${FROM_ID}) [${MSG_TYPE}] ---"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}Message ID: ${MSG_ID}"
       if [ -n "$CONV_ID" ] && [ "$CONV_ID" != "null" ]; then
-        ALL_MESSAGES="${ALL_MESSAGES}\nConversation: ${CONV_ID}"
+        ALL_MESSAGES="${ALL_MESSAGES}${NL}Conversation: ${CONV_ID}"
       fi
       if [ -n "$IN_REPLY_TO" ] && [ "$IN_REPLY_TO" != "null" ]; then
-        ALL_MESSAGES="${ALL_MESSAGES}\nIn reply to: ${IN_REPLY_TO}"
+        ALL_MESSAGES="${ALL_MESSAGES}${NL}In reply to: ${IN_REPLY_TO}"
       fi
       if [ "$MSG_URGENCY" != "normal" ]; then
-        ALL_MESSAGES="${ALL_MESSAGES}\nUrgency: ${MSG_URGENCY}"
+        ALL_MESSAGES="${ALL_MESSAGES}${NL}Urgency: ${MSG_URGENCY}"
       fi
-      ALL_MESSAGES="${ALL_MESSAGES}\nContent: ${CONTENT}"
-      ALL_MESSAGES="${ALL_MESSAGES}\n"
-      ALL_MESSAGES="${ALL_MESSAGES}\nTo respond: BRIDGE_SESSION_ID=${TO_ID} bash \"${SCRIPT_DIR}/send-message.sh\" ${FROM_ID} response \"Your answer\" --reply-to ${MSG_ID} --conversation ${CONV_ID}"
-      ALL_MESSAGES="${ALL_MESSAGES}\n"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}Content: ${CONTENT}"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}To respond: BRIDGE_SESSION_ID=${TO_ID} bash \"${SCRIPT_DIR}/send-message.sh\" ${FROM_ID} response \"Your answer\" --reply-to ${MSG_ID} --conversation ${CONV_ID}"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}"
 
       # Defer deletion — will delete AFTER output is written to stdout
       FILES_TO_DELETE="${FILES_TO_DELETE} ${CLAIMED_FILE}"
@@ -435,15 +436,15 @@ else
 
       TO_NAME="$SESSION_NAME"
 
-      ALL_MESSAGES="${ALL_MESSAGES}\n--- Message for '${TO_NAME}' (${TO_ID}) from '${FROM_PROJECT}' (${FROM_ID}) [${MSG_TYPE}] ---"
-      ALL_MESSAGES="${ALL_MESSAGES}\nMessage ID: ${MSG_ID}"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}--- Message for '${TO_NAME}' (${TO_ID}) from '${FROM_PROJECT}' (${FROM_ID}) [${MSG_TYPE}] ---"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}Message ID: ${MSG_ID}"
       if [ -n "$IN_REPLY_TO" ] && [ "$IN_REPLY_TO" != "null" ]; then
-        ALL_MESSAGES="${ALL_MESSAGES}\nIn reply to: ${IN_REPLY_TO}"
+        ALL_MESSAGES="${ALL_MESSAGES}${NL}In reply to: ${IN_REPLY_TO}"
       fi
-      ALL_MESSAGES="${ALL_MESSAGES}\nContent: ${CONTENT}"
-      ALL_MESSAGES="${ALL_MESSAGES}\n"
-      ALL_MESSAGES="${ALL_MESSAGES}\nTo respond: BRIDGE_SESSION_ID=${TO_ID} bash \"${SCRIPT_DIR}/send-message.sh\" ${FROM_ID} response \"Your answer\" ${MSG_ID}"
-      ALL_MESSAGES="${ALL_MESSAGES}\n"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}Content: ${CONTENT}"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}To respond: BRIDGE_SESSION_ID=${TO_ID} bash \"${SCRIPT_DIR}/send-message.sh\" ${FROM_ID} response \"Your answer\" ${MSG_ID}"
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}"
 
       # Defer deletion — will delete AFTER output is written
       FILES_TO_DELETE="${FILES_TO_DELETE} ${CLAIMED_FILE}"
@@ -468,9 +469,9 @@ if [ "$DRAIN" = true ]; then
   # Default mode header so the agent recognizes it as cold-start backlog that
   # must be handled BEFORE reflexively launching /bridge standby (which now
   # also refuses to launch while pending > 0 — see bridge-listen.sh).
-  SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pre-queued message(s) — respond BEFORE launching /bridge standby ===\nThese messages were waiting when this session resumed.${ALL_MESSAGES}\n=== END BRIDGE ==="
+  SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pre-queued message(s) — respond BEFORE launching /bridge standby ===${NL}These messages were waiting when this session resumed.${ALL_MESSAGES}${NL}=== END BRIDGE ==="
 else
-  SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pending message(s) ===\nYou MUST respond to queries and acknowledge pings before doing anything else.${ALL_MESSAGES}\n=== END BRIDGE ==="
+  SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pending message(s) ===${NL}You MUST respond to queries and acknowledge pings before doing anything else.${ALL_MESSAGES}${NL}=== END BRIDGE ==="
 fi
 
 # --- Stop hook output: block stop and deliver messages in the host's shape ---

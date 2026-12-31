@@ -92,9 +92,7 @@ assert_contains "multi: 2 pre-queued message(s) count in header" "2 pre-queued m
 assert_contains "multi: first message content present" "Marketing brief" "$CTX"
 assert_contains "multi: second message content present" "Legal review status?" "$CTX"
 # Each message keeps its own metadata block — assert both Message ID markers appear.
-# additionalContext uses literal \n escape sequences (not real newlines — same
-# convention as Default mode), so count substring occurrences, not lines.
-MSG_ID_COUNT=$(echo "$CTX" | grep -o "Message ID:" | wc -l | tr -d ' ')
+MSG_ID_COUNT=$(echo "$CTX" | grep -c '^Message ID: ' || true)
 assert_eq "multi: each message has its own Message ID marker" "2" "$MSG_ID_COUNT"
 
 # --- Test: messages archived to .delivered/ after successful drain ---
