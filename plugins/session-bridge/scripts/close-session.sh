@@ -50,11 +50,12 @@ MANIFEST="$SESSION_DIR/manifest.json"
 set_status "$MANIFEST" "offline"
 
 # Step 2: kill heartbeat-daemon. PID files can hold a reused PID, or one written
-# from another PID namespace, so only kill a process running the expected script.
+# from another PID namespace, so only kill a process running the expected program
+# for this session.
 HB_PID_FILE="$SESSION_DIR/heartbeat-daemon.pid"
 if [ -f "$HB_PID_FILE" ]; then
   HB_PID=$(cat "$HB_PID_FILE" 2>/dev/null || echo "")
-  if is_producer_alive "$HB_PID"; then
+  if is_producer_alive "$HB_PID" 'heartbeat-daemon\.sh' "$SESSION_DIR"; then
     kill "$HB_PID" 2>/dev/null || true
   fi
 fi
@@ -63,7 +64,7 @@ fi
 WATCHER_PID_FILE="$SESSION_DIR/watcher.pid"
 if [ -f "$WATCHER_PID_FILE" ]; then
   W_PID=$(cat "$WATCHER_PID_FILE" 2>/dev/null || echo "")
-  if is_producer_alive "$W_PID" 'inbox-watcher\.sh'; then
+  if is_producer_alive "$W_PID" 'inbox-watcher\.sh' "$SESSION_ID"; then
     kill "$W_PID" 2>/dev/null || true
   fi
 fi
@@ -75,7 +76,8 @@ fi
 LISTENER_PID_FILE="$SESSION_DIR/bridge-listen-child.pid"
 if [ -f "$LISTENER_PID_FILE" ]; then
   L_PID=$(cat "$LISTENER_PID_FILE" 2>/dev/null || echo "")
-  if [ -n "$L_PID" ] && kill -0 "$L_PID" 2>/dev/null; then
+  # fswatch runs under `timeout`, so its name is mid-cmdline; both carry the inbox path.
+  if is_producer_alive "$L_PID" '(inotifywait|fswatch)' "$SESSION_DIR/inbox"; then
     kill "$L_PID" 2>/dev/null || true
   fi
 fi

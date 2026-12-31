@@ -3,6 +3,8 @@
 # Usage: heartbeat-daemon.sh <session-dir>
 # Env: HEARTBEAT_INTERVAL (default 60s) — interval between heartbeat writes
 # Writes <session-dir>/heartbeat every interval. Writes <session-dir>/heartbeat-daemon.pid on start.
+# Also writes <session-dir>/heartbeat-daemon.tick every interval. Only this daemon
+# writes the tick, so it proves the daemon itself is running (heartbeat_is_fresh).
 # On EXIT (any signal): if manifest status=active, flips to "stale".
 # Designed to run as a detached background process per session.
 set -euo pipefail
@@ -62,6 +64,14 @@ trap _on_exit EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
+# Best-effort: without a tick, callers fall back to the PID check.
+_write_tick() {
+  local TMP
+  TMP=$(mktemp "$SESSION_DIR/heartbeat-daemon.tick.XXXXXX") || return 0
+  date -u +"%Y-%m-%dT%H:%M:%SZ" > "$TMP" && mv "$TMP" "$SESSION_DIR/heartbeat-daemon.tick" \
+    || rm -f "$TMP"
+}
+
 # Record our PID for the on-demand stale-detector
 echo "$$" > "$PID_FILE"
 _log "START interval=${HEARTBEAT_INTERVAL}s session_dir=$SESSION_DIR"
@@ -70,6 +80,7 @@ _log "START interval=${HEARTBEAT_INTERVAL}s session_dir=$SESSION_DIR"
 # write_heartbeat (from lib/stale-check.sh) is the single canonical implementation —
 # shared with send-message.sh and bridge-listen.sh's on-traffic heartbeat bumps (#19).
 write_heartbeat "$SESSION_DIR"
+_write_tick
 
 # Main loop: tick every HEARTBEAT_INTERVAL seconds
 while true; do
@@ -80,4 +91,5 @@ while true; do
   # Confirm manifest still exists; if not, the session was removed — exit
   [ -f "$MANIFEST" ] || exit 0
   write_heartbeat "$SESSION_DIR"
+  _write_tick
 done

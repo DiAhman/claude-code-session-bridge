@@ -34,10 +34,11 @@ fi
 
 MANIFEST="$SESSION_DIR/manifest.json"
 
+# shellcheck source=lib/stale-check.sh
+source "$SCRIPT_DIR/lib/stale-check.sh"
+
 # Flip status=removed (signals daemon's EXIT trap to no-op)
 if [ -f "$MANIFEST" ]; then
-  # shellcheck source=lib/stale-check.sh
-  source "$SCRIPT_DIR/lib/stale-check.sh"
   set_status "$MANIFEST" "removed"
   # Read manifest fields for the notification
   REMOVED_NAME=$(jq -r '.projectName // "unknown"' "$MANIFEST")
@@ -45,12 +46,17 @@ else
   REMOVED_NAME="unknown"
 fi
 
-# Kill daemons (give them a chance to log their exit)
-for PID_FILE in "$SESSION_DIR/heartbeat-daemon.pid" "$SESSION_DIR/watcher.pid" "$SESSION_DIR/bridge-listen-child.pid"; do
-  [ -f "$PID_FILE" ] || continue
+# Kill daemons (give them a chance to log their exit). A PID file can hold a
+# reused PID, so each kill also checks the program and this session's argument.
+kill_if_ours() {
+  local PID_FILE="$1" PROGRAM_RE="$2" ANCHOR="$3" P
+  [ -f "$PID_FILE" ] || return 0
   P=$(cat "$PID_FILE" 2>/dev/null || echo "")
-  [ -n "$P" ] && kill "$P" 2>/dev/null || true
-done
+  is_producer_alive "$P" "$PROGRAM_RE" "$ANCHOR" && kill "$P" 2>/dev/null || true
+}
+kill_if_ours "$SESSION_DIR/heartbeat-daemon.pid" 'heartbeat-daemon\.sh' "$SESSION_DIR"
+kill_if_ours "$SESSION_DIR/watcher.pid" 'inbox-watcher\.sh' "$SESSION_ID"
+kill_if_ours "$SESSION_DIR/bridge-listen-child.pid" '(inotifywait|fswatch)' "$SESSION_DIR/inbox"
 
 # Notify peers in the same project (project-scoped only)
 if [ -n "$PROJECT_ID" ]; then

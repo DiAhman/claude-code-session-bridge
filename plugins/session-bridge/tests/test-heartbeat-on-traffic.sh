@@ -88,15 +88,30 @@ HEAL_RCP=$(setup_project_session "$BRIDGE_DIR" "proj-y" "heal02" "specialist" "R
 PRE_PID=$(cat "$HEAL_SND/heartbeat-daemon.pid")
 assert_eq "pre-send pid file is '0' (dead)" "0" "$PRE_PID"
 
-# A fresh heartbeat means "producer alive", so age it past the freshness window.
-printf '%s' "$STALE_TS" > "$HEAL_SND/heartbeat"
-
 HEARTBEAT_INTERVAL=60 BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="heal01" \
   bash "$SEND_MSG" "heal02" ping "wake the daemon" > /dev/null
 
 POST_PID=$(cat "$HEAL_SND/heartbeat-daemon.pid")
 if [ -n "$POST_PID" ] && [ "$POST_PID" != "0" ] && kill -0 "$POST_PID" 2>/dev/null; then
   echo "  PASS: heartbeat-daemon relaunched (pid=$POST_PID, alive)"; PASS=$((PASS + 1))
+  SPAWNED_PIDS+=("$POST_PID")
+else
+  echo "  FAIL: heartbeat-daemon NOT relaunched (post_pid='$POST_PID')"; FAIL=$((FAIL + 1))
+fi
+
+# --- Test 3b: traffic-written heartbeat must not mask a dead daemon ---
+echo ""
+echo "Test 3b: fresh heartbeat + stale daemon tick + dead PID still relaunches"
+KILL_SND=$(setup_project_session "$BRIDGE_DIR" "proj-y" "heal03" "orchestrator" "Killed")
+printf '%s' "$STALE_TS" > "$KILL_SND/heartbeat-daemon.tick"
+printf '%s' "999999" > "$KILL_SND/heartbeat-daemon.pid"
+
+HEARTBEAT_INTERVAL=60 BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="heal03" \
+  bash "$SEND_MSG" "heal02" ping "daemon was SIGKILLed" > /dev/null
+
+POST_PID=$(cat "$KILL_SND/heartbeat-daemon.pid")
+if [ "$POST_PID" != "999999" ] && kill -0 "$POST_PID" 2>/dev/null; then
+  echo "  PASS: heartbeat-daemon relaunched (pid=$POST_PID)"; PASS=$((PASS + 1))
   SPAWNED_PIDS+=("$POST_PID")
 else
   echo "  FAIL: heartbeat-daemon NOT relaunched (post_pid='$POST_PID')"; FAIL=$((FAIL + 1))
