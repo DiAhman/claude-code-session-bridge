@@ -5,7 +5,7 @@
   </p>
   <p align="center">
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-    <img src="https://img.shields.io/badge/tests-1449%20passing-brightgreen" alt="Tests">
+    <img src="https://img.shields.io/badge/tests-1461%20passing-brightgreen" alt="Tests">
     <img src="https://img.shields.io/badge/version-0.4.1-blue" alt="Version 0.4.1">
   </p>
   <p align="center">
@@ -180,7 +180,13 @@ On Codex and Devin, `${CLAUDE_PLUGIN_ROOT}` is empty or unsubstituted in the mod
 
 **Self-heal.** Hooks run outside any sandbox, so on every host `check-inbox.sh` (prompt, tool-use and cold-start hooks) relaunches a registered session's heartbeat-daemon if it died. On Codex it also relaunches the inbox-watcher: a join the model runs inside the Codex sandbox loses both when the sandbox's PID namespace ends. The relaunch is locked, so concurrent hooks never start a duplicate.
 
-**One owner thread per session (Codex, Devin).** Several host threads can share a project directory, and so one `.claude/bridge-session`. The Codex TUI creates a thread at startup; if you `/resume` another, the startup thread ends later and fires `SessionEnd`, and `/new` leaves the old thread loaded. Hooks receive the host's thread id as `session_id`, and `SessionStart` records it in the manifest as `hostSessionId`. A model-run join on Codex records `CODEX_THREAD_ID`, which is the same id. `close-session.sh` ignores a `SessionEnd` from any other thread. A `SessionStart` only takes over the session when it has no live owner: no `hostSessionId`, status `offline` or `stale`, or a dead heartbeat producer. A thread resuming itself keeps it. Without a hook payload, as for a model-run `/bridge close`, the close works as before.
+**One owner thread per session (Codex; Devin records only).**
+- **Why.** Several host threads can share a project directory, and so one `.claude/bridge-session`. The Codex TUI creates a thread at startup. If you `/resume` another, the startup thread ends later and fires `SessionEnd`. `/new` leaves the old thread loaded.
+- **Binding.** Hooks receive the host's thread id as `session_id`, and `SessionStart` records it in the manifest as `hostSessionId`. A model-run join on Codex records `CODEX_THREAD_ID`, which is the same id.
+- **Closing.** On Codex, `close-session.sh` ignores a `SessionEnd` from any other thread. Devin records the owner, but closes on every `SessionEnd` as before: its `SessionEnd` payload has not been probed.
+- **Taking over.** A `SessionStart` takes over only when the session is unbound or `offline`, `stale` or `removed`; a thread resuming itself keeps it. A dead heartbeat would also count, but hooks relaunch the detached heartbeat-daemon, so in practice it never goes stale.
+- **When the owner is gone.** If the owner thread dies without `SessionEnd`, the next thread's auto-join notice says `Bridge session <sid> is owned by host thread <owner>; if that thread is gone, run bash "<scripts>/resume-session.sh" to take over.` That model-run `resume-session.sh` binds the caller's `CODEX_THREAD_ID` and logs `TAKEOVER old=… new=…`.
+- **Without a hook payload** (for example a model-run `/bridge close`), the close works as before.
 
 **Host detection.** A session's manifest records its host from `BRIDGE_HOST` (set by the hook command lines) or, when the model runs a script itself, from variables the host sets in the model's shell (`CODEX_THREAD_ID`; `DEVIN_TRACEPARENT` or `CHISEL_SESSION_DB`; `CLAUDECODE=1`). This is for display in `/bridge peers` only; it does not change how hooks behave.
 
@@ -292,10 +298,12 @@ Trust the scratch project when the host asks.
 - **Claude Code:** auto-join reports success and failure through `systemMessage`, which reaches the terminal but not the model. On Codex and Devin it is `SessionStart` context and does reach the model (verified live).
 - **All hosts:** `bridge-listen.sh` can outlive `close-session.sh`: it re-arms after its file watcher is killed. A host that does not stop background tasks at session end can leave a listener running for an `offline` session.
 - **Codex:** standby works only in the foreground, with the model polling the running command session (the injected `Standby (codex):` line). A model that ends its turn while the listener runs anyway leaves the message in a finished terminal until the next user input.
-- **Codex and Devin:** if the owning thread dies without a `SessionEnd`, its heartbeat-daemon keeps the session `active`, so a new thread in the same directory does not take ownership and its quit does not close the session. `/bridge close`, `codex resume <owner-id>` or a stale heartbeat clears it. `/resume` of the owner thread inside a running TUI ends and reopens it: the session goes `offline` until the next prompt there.
+- **Codex standby cost:** an idle hour is about 13 listener cycles of 280 s. Each cycle costs one model call per tool call: the launch, then each `write_stdin` wait. That is 2 calls with 300 s waits, and 4 with the 120 s waits observed, so roughly 25–50 model calls per idle hour.
+- **Codex: typing during standby.** A prompt you type while the model waits on the listener may wait up to about 280 s, until the listener exits. Esc interrupts sooner, but it does not stop the listener: it keeps running as a background terminal and archives the next message unseen. A later launch then gets `BRIDGE_STATUS=already_running`. The injected line tells the model to wait on that session if it still has the id, and otherwise to tell you rather than end its turn. `/quit` ends the leftover listener.
+- **Codex and Devin:** if the owning thread dies without a `SessionEnd`, its heartbeat-daemon keeps the session `active` and bound, so peers see a live session that never answers. Hooks keep relaunching that daemon, so the session never turns stale on its own. Recovery is explicit: the takeover above, `/bridge close`, or `codex resume <owner-id>`. An owner-last-seen TTL is planned for 0.4.2. `/resume` of the owner thread inside a running TUI ends and reopens it, so the session is `offline` until the next prompt there.
 - **Codex:** a `CODEX_HOME` under `/tmp` breaks the sandbox (C-F1, see [Sandbox](#sandbox-the-model-must-be-able-to-write-the-bridge-directory)). The plugin update flow and `danger-full-access` are untested.
 - **Devin:** autonomous replies need the bridge scripts pre-allowed (D-F2, see [Devin CLI](#devin-cli)). The portable `/bridge` skill is pending live verification, so only `bridge-awareness` is loaded.
-- **Devin:** the owner-thread binding is tested only by the test suite. Devin's `SessionStart` payload carries `session_id`; its `SessionEnd` payload was not probed. Without a `session_id` there, closes work as before.
+- **Devin:** the owner is recorded (its `SessionStart` payload carries `session_id`), but `SessionEnd` always closes. The skip is Codex-only until Devin's `SessionEnd` payload is probed.
 
 ---
 
