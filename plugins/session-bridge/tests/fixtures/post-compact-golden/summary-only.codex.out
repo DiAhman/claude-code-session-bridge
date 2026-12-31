@@ -1,0 +1,12 @@
+=== CLAUDE BRIDGE STATE ===
+Project: pcm
+Session: me0001
+Active sessions:
+- pcm (me0001) [specialist, active]
+- pcm (peer01) [orchestrator, active]
+
+Active conversations:
+- conv-fixed01: Fixture thread [waiting]
+
+To send messages, use Bash: bash "@SCRIPTS@/send-message.sh" <peer-id> <type> "<content>" [in-reply-to]
+=== END BRIDGE ===

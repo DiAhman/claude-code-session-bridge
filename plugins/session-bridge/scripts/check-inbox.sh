@@ -28,6 +28,7 @@ STOP_COUNTER_FILE=""
 STALE_CONV_DAYS_ARG=""
 SUMMARY_EVENT="PreCompact"
 MARK_POST_COMPACT=false
+EVENT_ARG_REJECTED=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --rate-limited) RATE_LIMITED=true; shift ;;
@@ -36,8 +37,14 @@ while [ $# -gt 0 ]; do
     --drain) DRAIN=true; shift ;;
     --mark-post-compact) MARK_POST_COMPACT=true; shift ;;
     --event)
+      # A missing or flag-like value keeps the default, so `--event --summary-only`
+      # can't swallow the next flag. Logged once the log file is known.
       shift
-      if [ $# -gt 0 ]; then SUMMARY_EVENT="${1:-PreCompact}"; shift; fi
+      if [ $# -gt 0 ] && [ -n "$1" ] && [ "${1#--}" = "$1" ]; then
+        SUMMARY_EVENT="$1"; shift
+      else
+        EVENT_ARG_REJECTED="${1:-<missing>}"
+      fi
       ;;
     --stale-conv-days) STALE_CONV_DAYS_ARG="${2:-}"; shift 2 ;;
     *) shift ;;
@@ -162,6 +169,7 @@ fi
 if [ -n "$MY_INBOX" ] && [ -d "$(dirname "$MY_INBOX")" ]; then
   _LOG_FILE="$(dirname "$MY_INBOX")/bridge-listen.log"
 fi
+[ -n "$EVENT_ARG_REJECTED" ] && _log "WARN --event value rejected ($EVENT_ARG_REJECTED); using $SUMMARY_EVENT"
 
 # --- Post-compaction marker (Devin) ---
 # Devin shows the model neither PreCompact stdout nor PostCompaction
@@ -185,10 +193,38 @@ if [ "$MARK_POST_COMPACT" = true ]; then
   fi
   exit 0
 fi
+# Default and --rate-limited claim the marker by rename, so concurrent hooks
+# can't both emit the summary and a compaction that lands mid-emit leaves a
+# fresh marker for the next call. The EXIT trap hands an unconsumed claim back.
 POST_COMPACT=false
+POST_COMPACT_CLAIMED=""
+# Put a claimed marker back unless a newer marker appeared meanwhile.
+_release_post_compact_claim() {
+  local C="$1"
+  [ -n "$C" ] && [ -f "$C" ] || return 0
+  if [ -e "$POST_COMPACT_MARKER" ]; then
+    rm -f "$C" 2>/dev/null || true
+  else
+    mv "$C" "$POST_COMPACT_MARKER" 2>/dev/null || true
+  fi
+  return 0
+}
 if [ "$SUMMARY_ONLY" = false ] && [ "$STOP_HOOK" = false ] && [ "$DRAIN" = false ] \
-  && [ -n "$POST_COMPACT_MARKER" ] && [ -f "$POST_COMPACT_MARKER" ]; then
-  POST_COMPACT=true
+  && [ -n "$POST_COMPACT_MARKER" ]; then
+  # Hand back claims left by hooks that died before their EXIT trap ran.
+  for STALE_CLAIM in "$POST_COMPACT_MARKER".claimed.*; do
+    [ -f "$STALE_CLAIM" ] || continue
+    CLAIM_PID="${STALE_CLAIM##*.claimed.}"
+    case "$CLAIM_PID" in ''|*[!0-9]*) continue ;; esac
+    kill -0 "$CLAIM_PID" 2>/dev/null && continue
+    _release_post_compact_claim "$STALE_CLAIM"
+  done
+  if [ -f "$POST_COMPACT_MARKER" ] \
+    && mv "$POST_COMPACT_MARKER" "$POST_COMPACT_MARKER.claimed.$$" 2>/dev/null; then
+    POST_COMPACT=true
+    POST_COMPACT_CLAIMED="$POST_COMPACT_MARKER.claimed.$$"
+    trap '_release_post_compact_claim "$POST_COMPACT_CLAIMED"' EXIT
+  fi
 fi
 
 # --- Reset stop counter on UserPromptSubmit (default mode, no flags) ---
@@ -252,9 +288,11 @@ _build_bridge_summary() {
     # Project-scoped: include project context, conversations, peers
     for MANIFEST in "$SESSIONS_DIR"/*/manifest.json; do
       [ -f "$MANIFEST" ] || continue
-      SID=$(jq -r '.sessionId' "$MANIFEST")
-      SNAME=$(jq -r '.projectName' "$MANIFEST")
-      SROLE=$(jq -r '.role // "unknown"' "$MANIFEST")
+      # Unparseable (e.g. half-written) files are skipped: the summary must
+      # never abort the hook, or it would block message delivery.
+      SID=$(jq -r '.sessionId' "$MANIFEST" 2>/dev/null) || continue
+      SNAME=$(jq -r '.projectName' "$MANIFEST" 2>/dev/null) || continue
+      SROLE=$(jq -r '.role // "unknown"' "$MANIFEST" 2>/dev/null) || continue
       # Check heartbeat freshness — skip sessions stale for over 1 hour
       # Prefer heartbeat file (written by heartbeat-daemon); fall back to manifest.lastHeartbeat for legacy.
       SESSION_PATH="$(dirname "$MANIFEST")"
@@ -263,7 +301,7 @@ _build_bridge_summary() {
         HB_STR=$(head -1 "$SESSION_PATH/heartbeat" 2>/dev/null || echo "")
       fi
       if [ -z "$HB_STR" ]; then
-        HB_STR=$(jq -r '.lastHeartbeat // ""' "$MANIFEST")
+        HB_STR=$(jq -r '.lastHeartbeat // ""' "$MANIFEST" 2>/dev/null) || continue
       fi
       if [ -n "$HB_STR" ] && [ "$HB_STR" != "null" ]; then
         HB_EPOCH=$(date -u -jf "%Y-%m-%dT%H:%M:%SZ" "$HB_STR" +%s 2>/dev/null || date -u -d "$HB_STR" +%s 2>/dev/null || echo 0)
@@ -275,7 +313,7 @@ _build_bridge_summary() {
           continue  # Skip stale session
         fi
       fi
-      SSTATUS=$(jq -r '.status // "unknown"' "$MANIFEST")
+      SSTATUS=$(jq -r '.status // "unknown"' "$MANIFEST" 2>/dev/null) || continue
       SESSION_INFO="${SESSION_INFO}${NL}- ${SNAME} (${SID}) [${SROLE}, ${SSTATUS}]"
     done
 
@@ -297,18 +335,18 @@ _build_bridge_summary() {
     if [ -d "$CONV_DIR" ]; then
       for CONV_FILE in "$CONV_DIR"/conv-*.json; do
         [ -f "$CONV_FILE" ] || continue
-        CSTATUS=$(jq -r '.status' "$CONV_FILE")
+        CSTATUS=$(jq -r '.status' "$CONV_FILE" 2>/dev/null) || continue
         [ "$CSTATUS" = "resolved" ] && continue
         if [ "$CONV_CUTOFF_EPOCH" -gt 0 ]; then
           # .lastActivity doesn't exist in the schema yet — fall back to
           # .createdAt (always present), then epoch-0 as the safe default for
           # anything malformed (buckets it into "stale", per global constraints).
-          LAST_ACTIVITY=$(jq -r '.lastActivity // .createdAt // "1970-01-01T00:00:00Z"' "$CONV_FILE")
+          LAST_ACTIVITY=$(jq -r '.lastActivity // .createdAt // "1970-01-01T00:00:00Z"' "$CONV_FILE" 2>/dev/null) || continue
           LAST_EPOCH=$(date -u -d "$LAST_ACTIVITY" +%s 2>/dev/null || date -u -jf "%Y-%m-%dT%H:%M:%SZ" "$LAST_ACTIVITY" +%s 2>/dev/null || echo 0)
           [ "$LAST_EPOCH" -lt "$CONV_CUTOFF_EPOCH" ] && continue
         fi
-        CID=$(jq -r '.conversationId' "$CONV_FILE")
-        CTOPIC=$(jq -r '.topic' "$CONV_FILE")
+        CID=$(jq -r '.conversationId' "$CONV_FILE" 2>/dev/null) || continue
+        CTOPIC=$(jq -r '.topic' "$CONV_FILE" 2>/dev/null) || continue
         CONV_INFO="${CONV_INFO}${NL}- ${CID}: ${CTOPIC} [${CSTATUS}]"
       done
     fi
@@ -322,8 +360,8 @@ _build_bridge_summary() {
     # Legacy: scan all sessions
     for MANIFEST in "$SESSIONS_DIR"/*/manifest.json; do
       [ -f "$MANIFEST" ] || continue
-      SID=$(jq -r '.sessionId' "$MANIFEST")
-      SNAME=$(jq -r '.projectName' "$MANIFEST")
+      SID=$(jq -r '.sessionId' "$MANIFEST" 2>/dev/null) || continue
+      SNAME=$(jq -r '.projectName' "$MANIFEST" 2>/dev/null) || continue
       SESSION_INFO="${SESSION_INFO}${NL}- ${SNAME} (${SID})"
     done
 
@@ -349,17 +387,24 @@ if [ "$SUMMARY_ONLY" = true ]; then
   # emission reached the model AS instructions ({"continue":true,...})
   # instead of the summary reaching as context. emit_summary prints bare
   # text on claude-code and codex; on devin it wraps it for --event.
-  emit_summary "$SUMMARY_EVENT" "$SUMMARY" || true
+  if ! emit_summary "$SUMMARY_EVENT" "$SUMMARY"; then
+    _log "FAIL mode=summary-only event=$SUMMARY_EVENT reason=emit-failed"
+  fi
   exit 0
 fi
 
 # --- 5c. Post-compaction summary (marker set by --mark-post-compact) ---
 # Built before any message is claimed, so a failure here can't strand claims.
+# Called in an `if` so nothing in it can abort delivery under set -e; the
+# summary is only an extra, never a precondition for the messages.
 if [ "$POST_COMPACT" = true ]; then
-  _build_bridge_summary
+  if ! _build_bridge_summary; then
+    SUMMARY=""
+  fi
   if [ -z "$SUMMARY" ]; then
-    # Nothing to re-inject (legacy mode, no sessions): drop the marker.
-    rm -f "$POST_COMPACT_MARKER" 2>/dev/null || true
+    # Nothing to re-inject (legacy mode, no sessions): drop the claimed marker.
+    _log "SKIP post-compact summary empty"
+    rm -f "$POST_COMPACT_CLAIMED" 2>/dev/null || true
     POST_COMPACT=false
   fi
 fi
@@ -603,9 +648,10 @@ if [ "$EMIT_SUCCESS" = true ]; then
     _log "OUTPUT mode=$OUTPUT_MODE count=$TOTAL_COUNT event=$HOOK_EVENT"
   fi
   for F in $FILES_TO_DELETE; do _archive_claimed "$F"; done
-  # Same gate as archival (#28): the marker goes only once the summary is out.
+  # Same gate as archival (#28): the claimed marker goes only once the summary
+  # is out. On failure the EXIT trap hands the claim back for the next hook.
   if [ "$POST_COMPACT" = true ]; then
-    rm -f "$POST_COMPACT_MARKER" 2>/dev/null || true
+    rm -f "$POST_COMPACT_CLAIMED" 2>/dev/null || true
   fi
 else
   _log "RESTORE mode=$OUTPUT_MODE count=$TOTAL_COUNT reason=jq-failed"

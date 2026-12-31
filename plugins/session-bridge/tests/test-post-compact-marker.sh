@@ -16,8 +16,12 @@ source "$SCRIPT_DIR/test-helpers.sh"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CHECK_INBOX="$PLUGIN_DIR/scripts/check-inbox.sh"
 CUR_SCRIPTS="$PLUGIN_DIR/scripts"
-# Base commit for the golden copies: the last commit before emit_summary.
-BASE_REV="8c7ce58"
+# Checked-in golden outputs, generated once from the base commit (8c7ce58, the
+# last commit before emit_summary) by fixtures/post-compact-golden/regen.sh.
+GOLDEN_DIR="$SCRIPT_DIR/fixtures/post-compact-golden"
+# Set by regen.sh: a dir holding the base check-inbox.sh + lib/host.sh. In that
+# mode the golden cases write fixtures instead of comparing against them.
+GOLDEN_REGEN_FROM="${GOLDEN_REGEN_FROM:-}"
 
 TEST_TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TEST_TMPDIR"' EXIT
@@ -147,7 +151,8 @@ chmod +x "$TEST_TMPDIR/failbin/jq"
 RC=0
 OUT=$(cd "$PROJ" && PATH="$TEST_TMPDIR/failbin:$PATH" BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX") || RC=$?
 assert_eq "fail: exit 0" "0" "$RC"
-assert_file_exists "fail: marker kept" "$(marker_path "$BRIDGE" "$SID")"
+assert_file_exists "fail: marker moved back" "$(marker_path "$BRIDGE" "$SID")"
+assert_eq "fail: no claimed marker left" "" "$(find "$BRIDGE" -maxdepth 1 -name '.post_compact_pending_*.claimed.*')"
 assert_json_field "fail: message still pending" "$INBOX/msg-pcm000000002.json" ".status" "pending"
 assert_eq "fail: not archived" "no" "$([ -e "$INBOX/.delivered/msg-pcm000000002.json" ] && echo yes || echo no)"
 # Recovery: the next healthy call delivers both and clears the marker.
@@ -178,57 +183,150 @@ assert_eq "drain: baseline output with no messages" '{"continue": true}' "$OUT"
 assert_file_exists "stop/drain: marker untouched" "$(marker_path "$BRIDGE" "$SID")"
 
 # ---------------------------------------------------------------------------
-# Golden comparisons against the base commit's check-inbox.sh + lib/host.sh.
-BASE_DIR="$TEST_TMPDIR/base/scripts"
-mkdir -p "$BASE_DIR/lib"
-HAVE_BASE=no
-if git -C "$PLUGIN_DIR" show "$BASE_REV:plugins/session-bridge/scripts/check-inbox.sh" > "$BASE_DIR/check-inbox.sh" 2>/dev/null \
-  && git -C "$PLUGIN_DIR" show "$BASE_REV:plugins/session-bridge/scripts/lib/host.sh" > "$BASE_DIR/lib/host.sh" 2>/dev/null; then
-  HAVE_BASE=yes
+# Golden comparisons: without a marker, every mode's stdout must match the base
+# commit byte for byte. Script dirs are normalized to @SCRIPTS@.
+if [ -n "$GOLDEN_REGEN_FROM" ]; then
+  GOLDEN_SCRIPT="$GOLDEN_REGEN_FROM/check-inbox.sh"
+  GOLDEN_SCRIPT_DIR="$GOLDEN_REGEN_FROM"
+  mkdir -p "$GOLDEN_DIR"
+else
+  GOLDEN_SCRIPT="$CHECK_INBOX"
+  GOLDEN_SCRIPT_DIR="$CUR_SCRIPTS"
 fi
-assert_eq "golden: base commit $BASE_REV scripts available" "yes" "$HAVE_BASE"
 
-# run_both <label> <host|-> <args...>: run base and current against identical
-# input (the inbox is snapshotted and restored between runs), normalize the
-# script dirs, and compare bytes.
-run_both() {
-  local label="$1" host="$2"; shift 2
-  local inbox="$BRIDGE/projects/pcm/sessions/$SID/inbox"
-  rm -rf "$TEST_TMPDIR/snap"; cp -a "$inbox" "$TEST_TMPDIR/snap"
-  rm -f "$BRIDGE/.last_inbox_check_${SID}"
+# golden_case <name> <host|-> <with-msg yes|no> [args...]
+golden_case() {
+  local name="$1" host="$2" withmsg="$3"; shift 3
+  local bridge proj sid
+  IFS='|' read -r bridge proj sid <<< "$(fixture "g-$name")"
+  if [ "$withmsg" = yes ]; then
+    queue_msg "$bridge" "$sid" "msg-golden000001" "$BODY"
+  fi
   local hostenv=(env -u BRIDGE_HOST)
   [ "$host" != "-" ] && hostenv=(env BRIDGE_HOST="$host")
-  (cd "$PROJ" && "${hostenv[@]}" BRIDGE_DIR="$BRIDGE" bash "$BASE_DIR/check-inbox.sh" "$@") \
-    | sed "s#$BASE_DIR#@SCRIPTS@#g" > "$TEST_TMPDIR/golden.out"
-  rm -rf "$inbox"; cp -a "$TEST_TMPDIR/snap" "$inbox"
-  rm -f "$BRIDGE/.last_inbox_check_${SID}"
-  (cd "$PROJ" && "${hostenv[@]}" BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" "$@") \
-    | sed "s#$CUR_SCRIPTS#@SCRIPTS@#g" > "$TEST_TMPDIR/current.out"
-  if cmp -s "$TEST_TMPDIR/golden.out" "$TEST_TMPDIR/current.out"; then SAME=yes; else SAME=no; fi
-  assert_eq "golden: $label byte-identical" "yes" "$SAME"
+  local out="$TEST_TMPDIR/g-$name.out"
+  (cd "$proj" && "${hostenv[@]}" BRIDGE_DIR="$bridge" bash "$GOLDEN_SCRIPT" "$@") \
+    | sed "s#$GOLDEN_SCRIPT_DIR#@SCRIPTS@#g" > "$out"
+  if [ -n "$GOLDEN_REGEN_FROM" ]; then
+    cp "$out" "$GOLDEN_DIR/$name.out"
+    echo "  wrote $name.out"
+    return 0
+  fi
+  if [ -f "$GOLDEN_DIR/$name.out" ] && cmp -s "$GOLDEN_DIR/$name.out" "$out"; then SAME=yes; else SAME=no; fi
+  assert_eq "golden: $name byte-identical" "yes" "$SAME"
 }
 
-if [ "$HAVE_BASE" = yes ]; then
-  echo ""
-  echo "Test: golden_summary_only_unchanged_off_devin"
-  IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture golden-summary)"
-  for H in - claude-code codex; do
-    run_both "summary-only host=$H" "$H" --summary-only
+echo ""
+echo "Test: golden_no_marker_outputs_match_base"
+for H in - claude-code codex devin; do
+  HN="$H"; [ "$H" = "-" ] && HN=unset
+  if [ "$H" != devin ]; then
+    golden_case "summary-only.$HN" "$H" no --summary-only
+  fi
+  for M in default rate-limited stop-hook drain; do
+    if [ "$M" = default ]; then
+      golden_case "$M.empty.$HN" "$H" no
+      golden_case "$M.msg.$HN" "$H" yes
+    else
+      golden_case "$M.empty.$HN" "$H" no "--$M"
+      golden_case "$M.msg.$HN" "$H" yes "--$M"
+    fi
   done
-  assert_contains "golden: summary is bare text" "=== CLAUDE BRIDGE STATE ===" "$(head -1 "$TEST_TMPDIR/current.out")"
-
-  echo ""
-  echo "Test: golden_no_marker_default_and_rate_limited_unchanged"
-  IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture golden-default)"
-  for H in - claude-code codex devin; do
-    run_both "default empty host=$H" "$H"
-    run_both "rate-limited empty host=$H" "$H" --rate-limited
-    queue_msg "$BRIDGE" "$SID" "msg-golden000001" "$BODY"
-    run_both "default 1 msg host=$H" "$H"
-    queue_msg "$BRIDGE" "$SID" "msg-golden000002" "$BODY"
-    run_both "rate-limited 1 msg host=$H" "$H" --rate-limited
-  done
+done
+if [ -z "$GOLDEN_REGEN_FROM" ]; then
+  assert_contains "golden: summary fixture is bare text" "=== CLAUDE BRIDGE STATE ===" "$(head -1 "$GOLDEN_DIR/summary-only.unset.out")"
+  assert_contains "golden: message fixture carries the body" "Post-compact body" "$(cat "$GOLDEN_DIR/default.msg.devin.out")"
 fi
+
+# ---------------------------------------------------------------------------
+echo ""
+echo "Test: corrupt_file_never_blocks_delivery"
+for CORRUPT in conv manifest; do
+  IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture "corrupt-$CORRUPT")"
+  INBOX="$BRIDGE/projects/pcm/sessions/$SID/inbox"
+  if [ "$CORRUPT" = conv ]; then
+    printf '{"status": "wait' > "$BRIDGE/projects/pcm/conversations/conv-bad.json"
+  else
+    printf '{"sessionId": ' > "$BRIDGE/projects/pcm/sessions/peer01/manifest.json"
+  fi
+  queue_msg "$BRIDGE" "$SID" "msg-corrupt00001" "$BODY"
+  (cd "$PROJ" && BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --mark-post-compact)
+  RC=0
+  OUT=$(cd "$PROJ" && BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" 2>/dev/null) || RC=$?
+  assert_eq "corrupt $CORRUPT: exit 0" "0" "$RC"
+  assert_eq "corrupt $CORRUPT: valid JSON" "yes" "$(jq -e . <<<"$OUT" >/dev/null 2>&1 && echo yes || echo no)"
+  CTX=$(jq -r '.hookSpecificOutput.additionalContext // ""' <<<"$OUT" 2>/dev/null || true)
+  assert_contains "corrupt $CORRUPT: body delivered" "$BODY" "$CTX"
+  assert_contains "corrupt $CORRUPT: summary still present" "=== CLAUDE BRIDGE STATE ===" "$CTX"
+  assert_file_exists "corrupt $CORRUPT: message archived" "$INBOX/.delivered/msg-corrupt00001.json"
+  assert_eq "corrupt $CORRUPT: marker cleared" "" "$(find "$BRIDGE" -maxdepth 1 -name '.post_compact_pending_*')"
+done
+
+echo ""
+echo "Test: summary_only_corrupt_conversation_claude_code"
+# Base 8c7ce58 aborted here: rc=4, no stdout, jq parse error on stderr. Now the
+# unparseable file is skipped and the rest of the summary is printed.
+IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture corrupt-summary)"
+printf '{"status": "wait' > "$BRIDGE/projects/pcm/conversations/conv-bad.json"
+RC=0
+OUT=$(cd "$PROJ" && BRIDGE_HOST=claude-code BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --summary-only 2>/dev/null) || RC=$?
+assert_eq "corrupt summary-only: exit 0" "0" "$RC"
+assert_eq "corrupt summary-only: bare-text header" "=== CLAUDE BRIDGE STATE ===" "$(head -1 <<<"$OUT")"
+assert_contains "corrupt summary-only: good conversation listed" "conv-fixed01" "$OUT"
+assert_eq "corrupt summary-only: bad conversation skipped" "no" "$(grep -q 'conv-bad' <<<"$OUT" && echo yes || echo no)"
+
+# ---------------------------------------------------------------------------
+echo ""
+echo "Test: emit_failure_keeps_newer_marker"
+IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture fail-newer)"
+MARKER="$(marker_path "$BRIDGE" "$SID")"
+echo "OLD" > "$MARKER"
+# jq stub: a new compaction (fresh marker) lands mid-emit, then the emit fails.
+mkdir -p "$TEST_TMPDIR/newerbin"
+{
+  echo '#!/usr/bin/env bash'
+  echo 'case "$*" in *hookSpecificOutput*) echo NEW > "$STUB_MARKER"; exit 3 ;; esac'
+  echo "exec \"$REAL_JQ\" \"\$@\""
+} > "$TEST_TMPDIR/newerbin/jq"
+chmod +x "$TEST_TMPDIR/newerbin/jq"
+RC=0
+(cd "$PROJ" && STUB_MARKER="$MARKER" PATH="$TEST_TMPDIR/newerbin:$PATH" BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX") > /dev/null || RC=$?
+assert_eq "newer: exit 0" "0" "$RC"
+assert_eq "newer: the newer marker survives" "NEW" "$(cat "$MARKER" 2>/dev/null || true)"
+assert_eq "newer: claimed copy removed" "" "$(find "$BRIDGE" -maxdepth 1 -name '.post_compact_pending_*.claimed.*')"
+
+echo ""
+echo "Test: claim_from_dead_process_is_recovered"
+IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture dead-claim)"
+MARKER="$(marker_path "$BRIDGE" "$SID")"
+DEAD_PID=$(sh -c 'echo $$')
+while kill -0 "$DEAD_PID" 2>/dev/null; do sleep 0.1; done
+echo "x" > "$MARKER.claimed.$DEAD_PID"
+OUT=$(cd "$PROJ" && BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX")
+assert_contains "dead-claim: summary emitted" "=== CLAUDE BRIDGE STATE ===" "$(jq -r '.hookSpecificOutput.additionalContext // ""' <<<"$OUT")"
+assert_eq "dead-claim: nothing left behind" "" "$(find "$BRIDGE" -maxdepth 1 -name '.post_compact_pending_*')"
+
+# ---------------------------------------------------------------------------
+echo ""
+echo "Test: event_flag_rejects_flag_like_value"
+IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture event-reject)"
+OUT=$(cd "$PROJ" && BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --event --summary-only)
+assert_eq "event-reject: --summary-only not swallowed (JSON)" "yes" "$(jq -e . <<<"$OUT" >/dev/null 2>&1 && echo yes || echo no)"
+assert_eq "event-reject: default event kept" "PreCompact" "$(jq -r '.hookSpecificOutput.hookEventName // ""' <<<"$OUT" 2>/dev/null || true)"
+LOG="$BRIDGE/projects/pcm/sessions/$SID/bridge-listen.log"
+assert_contains "event-reject: logged" "WARN --event value rejected (--summary-only)" "$(cat "$LOG" 2>/dev/null || true)"
+OUT=$(cd "$PROJ" && BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --summary-only --event)
+assert_eq "event-reject: trailing --event keeps default" "PreCompact" "$(jq -r '.hookSpecificOutput.hookEventName // ""' <<<"$OUT" 2>/dev/null || true)"
+
+echo ""
+echo "Test: devin_summary_only_emit_failure_is_logged"
+IFS='|' read -r BRIDGE PROJ SID <<< "$(fixture summary-fail)"
+RC=0
+OUT=$(cd "$PROJ" && PATH="$TEST_TMPDIR/failbin:$PATH" BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" bash "$CHECK_INBOX" --summary-only --event PostCompaction) || RC=$?
+assert_eq "summary-fail: exit 0" "0" "$RC"
+assert_eq "summary-fail: no stdout" "" "$OUT"
+LOG="$BRIDGE/projects/pcm/sessions/$SID/bridge-listen.log"
+assert_contains "summary-fail: FAIL logged" "FAIL mode=summary-only event=PostCompaction reason=emit-failed" "$(cat "$LOG" 2>/dev/null || true)"
 
 # ---------------------------------------------------------------------------
 echo ""

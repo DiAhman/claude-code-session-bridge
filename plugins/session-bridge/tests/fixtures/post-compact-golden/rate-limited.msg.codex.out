@@ -1,0 +1,8 @@
+{
+  "continue": true,
+  "suppressOutput": false,
+  "hookSpecificOutput": {
+    "hookEventName": "PostToolUse",
+    "additionalContext": "=== CLAUDE BRIDGE: 1 pending message(s) ===\nYou MUST respond to queries and acknowledge pings before doing anything else.\n--- Message for 'pcm' (me0001) from 'peer' (peer01) [query] ---\nMessage ID: msg-golden000001\nConversation: conv-fixed01\nContent: Post-compact body \"q\" café\n\nTo respond: BRIDGE_SESSION_ID=me0001 bash \"@SCRIPTS@/send-message.sh\" peer01 response \"Your answer\" --reply-to msg-golden000001 --conversation conv-fixed01\n\n=== END BRIDGE ==="
+  }
+}
