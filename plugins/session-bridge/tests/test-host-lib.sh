@@ -107,4 +107,27 @@ for H in claude-code codex; do
   assert_eq "emit_stop_block status ($H)" "3" "$RC"
 done
 
+echo ""
+echo "Test 9: emit_summary is bare text off Devin, additionalContext on Devin"
+SUMMARY=$'=== CLAUDE BRIDGE STATE ===\nProject: p "q" café\n=== END BRIDGE ==='
+printf '%s\n' "$SUMMARY" > "$TEST_TMPDIR/summary.expected"
+for H in unset claude-code codex; do
+  if [ "$H" = unset ]; then
+    (unset BRIDGE_HOST; emit_summary PreCompact "$SUMMARY") > "$TEST_TMPDIR/summary.actual"
+  else
+    (BRIDGE_HOST="$H"; emit_summary PreCompact "$SUMMARY") > "$TEST_TMPDIR/summary.actual"
+  fi
+  if cmp -s "$TEST_TMPDIR/summary.expected" "$TEST_TMPDIR/summary.actual"; then SAME=yes; else SAME=no; fi
+  assert_eq "$H summary bytes are printf '%s\\n'" "yes" "$SAME"
+done
+OUT=$(BRIDGE_HOST=devin; emit_summary PostCompaction "$SUMMARY")
+assert_eq "devin summary event" "PostCompaction" "$(jq -r '.hookSpecificOutput.hookEventName' <<<"$OUT")"
+assert_eq "devin summary context" "$SUMMARY" "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
+(BRIDGE_HOST=devin; emit_context PostCompaction "$SUMMARY") > "$TEST_TMPDIR/dsum.expected"
+(BRIDGE_HOST=devin; emit_summary PostCompaction "$SUMMARY") > "$TEST_TMPDIR/dsum.actual"
+if cmp -s "$TEST_TMPDIR/dsum.expected" "$TEST_TMPDIR/dsum.actual"; then SAME=yes; else SAME=no; fi
+assert_eq "devin summary bytes equal emit_context" "yes" "$SAME"
+RC=0; (PATH="$TEST_TMPDIR/failbin:$PATH"; BRIDGE_HOST=devin; emit_summary PreCompact x) >/dev/null || RC=$?
+assert_eq "emit_summary status (devin)" "3" "$RC"
+
 print_results

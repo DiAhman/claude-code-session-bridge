@@ -4,7 +4,12 @@
 # v4: --drain mode for SessionStart (#27) — surfaces each pending message
 # individually as actionable additionalContext, gated by the same
 # EMIT_SUCCESS archival check as Default mode (#28).
-# Usage: check-inbox.sh [--rate-limited] [--summary-only] [--stop-hook] [--drain] [--stale-conv-days N]
+# v5: --summary-only emits through emit_summary (--event names the hook for
+# Devin). --mark-post-compact (Devin's PostCompaction hook) leaves a marker; the
+# next Default or --rate-limited run prepends the bridge summary to its single
+# emission and removes the marker once that emission succeeds.
+# Usage: check-inbox.sh [--rate-limited] [--summary-only [--event E]] [--stop-hook] [--drain]
+#                       [--mark-post-compact] [--stale-conv-days N]
 # Env: BRIDGE_DIR (default: ~/.claude/session-bridge), BRIDGE_SESSION_ID, PROJECT_DIR,
 #      BRIDGE_HOST (claude-code|devin|codex — shapes the hook output, see lib/host.sh)
 set -euo pipefail
@@ -21,12 +26,19 @@ DRAIN=false
 STOP_COUNTER=0
 STOP_COUNTER_FILE=""
 STALE_CONV_DAYS_ARG=""
+SUMMARY_EVENT="PreCompact"
+MARK_POST_COMPACT=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --rate-limited) RATE_LIMITED=true; shift ;;
     --summary-only) SUMMARY_ONLY=true; shift ;;
     --stop-hook) STOP_HOOK=true; shift ;;
     --drain) DRAIN=true; shift ;;
+    --mark-post-compact) MARK_POST_COMPACT=true; shift ;;
+    --event)
+      shift
+      if [ $# -gt 0 ]; then SUMMARY_EVENT="${1:-PreCompact}"; shift; fi
+      ;;
     --stale-conv-days) STALE_CONV_DAYS_ARG="${2:-}"; shift 2 ;;
     *) shift ;;
   esac
@@ -105,6 +117,7 @@ _log() {
 # session has no bridge registration. Exit immediately with zero cost.
 if [ -z "${BRIDGE_SESSION_ID:-}" ] && [ ! -f "${PROJECT_DIR:-.}/.claude/bridge-session" ]; then
   [ "$STOP_HOOK" = true ] && exit 0  # Stop hook: silent exit (no JSON)
+  [ "$MARK_POST_COMPACT" = true ] && exit 0  # marker request: silent no-op
   echo '{"continue": true}'
   exit 0
 fi
@@ -139,6 +152,7 @@ if [ -z "$MY_INBOX" ] || [ ! -d "$MY_INBOX" ]; then
     SESSIONS_DIR="$BRIDGE_DIR/sessions"
   else
     [ "$STOP_HOOK" = true ] && exit 0  # Stop hook: silent exit
+    [ "$MARK_POST_COMPACT" = true ] && exit 0  # marker request: silent no-op
     echo '{"continue": true}'
     exit 0
   fi
@@ -147,6 +161,34 @@ fi
 # Resolve log file location once we know which session/inbox we belong to
 if [ -n "$MY_INBOX" ] && [ -d "$(dirname "$MY_INBOX")" ]; then
   _LOG_FILE="$(dirname "$MY_INBOX")/bridge-listen.log"
+fi
+
+# --- Post-compaction marker (Devin) ---
+# Devin shows the model neither PreCompact stdout nor PostCompaction
+# additionalContext, and fires no SessionStart after /compact. Its
+# PostCompaction hook runs --mark-post-compact instead; the next Default or
+# --rate-limited run (UserPromptSubmit / PostToolUse, whose additionalContext
+# does reach the model) delivers the summary. Host-neutral: only Devin's hooks
+# file calls --mark-post-compact. Stop and --drain ignore the marker.
+POST_COMPACT_MARKER=""
+[ -n "$MY_SESSION_ID" ] && POST_COMPACT_MARKER="$BRIDGE_DIR/.post_compact_pending_${MY_SESSION_ID}"
+if [ "$MARK_POST_COMPACT" = true ]; then
+  if [ -n "$POST_COMPACT_MARKER" ] && [ -d "$BRIDGE_DIR" ]; then
+    MARK_TMP=""
+    if MARK_TMP=$(mktemp "${POST_COMPACT_MARKER}.XXXXXX" 2>/dev/null) \
+      && date -u +"%Y-%m-%dT%H:%M:%SZ" > "$MARK_TMP" \
+      && mv "$MARK_TMP" "$POST_COMPACT_MARKER" 2>/dev/null; then
+      _log "MARK post-compact session=$MY_SESSION_ID"
+    else
+      [ -n "$MARK_TMP" ] && rm -f "$MARK_TMP" 2>/dev/null
+    fi
+  fi
+  exit 0
+fi
+POST_COMPACT=false
+if [ "$SUMMARY_ONLY" = false ] && [ "$STOP_HOOK" = false ] && [ "$DRAIN" = false ] \
+  && [ -n "$POST_COMPACT_MARKER" ] && [ -f "$POST_COMPACT_MARKER" ]; then
+  POST_COMPACT=true
 fi
 
 # --- Reset stop counter on UserPromptSubmit (default mode, no flags) ---
@@ -163,7 +205,8 @@ if [ "$RATE_LIMITED" = true ] && [ -n "$MY_SESSION_ID" ]; then
   LAST_CHECK_FILE="$BRIDGE_DIR/.last_inbox_check_${MY_SESSION_ID}"
   NOW_EPOCH=$(date +%s)
   LAST=$(cat "$LAST_CHECK_FILE" 2>/dev/null || echo 0)
-  if [ $((NOW_EPOCH - LAST)) -lt 5 ]; then
+  # A pending post-compaction summary bypasses the throttle for this one call.
+  if [ $((NOW_EPOCH - LAST)) -lt 5 ] && [ "$POST_COMPACT" = false ]; then
     # Check for critical urgency messages (fast grep, no jq)
     # Handle both compact ("urgency":"critical") and pretty-printed ("urgency": "critical") JSON
     if [ -d "$MY_INBOX" ]; then
@@ -195,12 +238,15 @@ fi
 
 NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
-# --- 5. Summary-only mode ---
-if [ "$SUMMARY_ONLY" = true ]; then
-  SESSION_INFO=""
-
+# --- 5. Bridge-state summary ---
+# Sets SUMMARY to the bridge-state text, or to "" when legacy mode finds no
+# sessions. Used by --summary-only and by the post-compaction marker path.
+_build_bridge_summary() {
+  SUMMARY=""
+  local SESSION_INFO="" NOW_EPOCH STALE_THRESHOLD=3600  # 1 hour
+  local MANIFEST SID SNAME SROLE SSTATUS SESSION_PATH HB_STR HB_EPOCH
+  local CONV_DAYS CONV_CUTOFF_EPOCH CONV_INFO CONV_DIR CONV_FILE CSTATUS LAST_ACTIVITY LAST_EPOCH CID CTOPIC
   NOW_EPOCH=$(date +%s)
-  STALE_THRESHOLD=3600  # 1 hour
 
   if [ -n "$MY_PROJECT_ID" ]; then
     # Project-scoped: include project context, conversations, peers
@@ -239,10 +285,10 @@ if [ "$SUMMARY_ONLY" = true ]; then
     # dominates the injected PreCompact context. Skip conversations whose
     # activity timestamp is older than STALE_CONV_DAYS days. 0 disables the
     # filter entirely (full-history summaries / debug escape hatch).
-    STALE_CONV_DAYS="${STALE_CONV_DAYS_ARG:-${STALE_CONV_DAYS:-30}}"
+    CONV_DAYS="${STALE_CONV_DAYS_ARG:-${STALE_CONV_DAYS:-30}}"
     CONV_CUTOFF_EPOCH=0
-    if [ "$STALE_CONV_DAYS" -gt 0 ] 2>/dev/null; then
-      CONV_CUTOFF_EPOCH=$(( $(date -u +%s) - STALE_CONV_DAYS * 86400 ))
+    if [ "$CONV_DAYS" -gt 0 ] 2>/dev/null; then
+      CONV_CUTOFF_EPOCH=$(( $(date -u +%s) - CONV_DAYS * 86400 ))
     fi
 
     # Active conversations
@@ -281,12 +327,19 @@ if [ "$SUMMARY_ONLY" = true ]; then
       SESSION_INFO="${SESSION_INFO}${NL}- ${SNAME} (${SID})"
     done
 
-    if [ -z "$SESSION_INFO" ]; then
-      echo '{"continue": true}'
-      exit 0
+    if [ -n "$SESSION_INFO" ]; then
+      SUMMARY="=== CLAUDE BRIDGE STATE ===${NL}Active sessions:${SESSION_INFO}${NL}${NL}To send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]${NL}=== END BRIDGE ==="
     fi
+  fi
+  return 0
+}
 
-    SUMMARY="=== CLAUDE BRIDGE STATE ===${NL}Active sessions:${SESSION_INFO}${NL}${NL}To send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]${NL}=== END BRIDGE ==="
+# --- 5b. Summary-only mode ---
+if [ "$SUMMARY_ONLY" = true ]; then
+  _build_bridge_summary
+  if [ -z "$SUMMARY" ]; then
+    echo '{"continue": true}'
+    exit 0
   fi
 
   # NOTE (updated 2026-08-05 for v0.3.4): PreCompact's hook executor uses
@@ -294,10 +347,21 @@ if [ "$SUMMARY_ONLY" = true ]; then
   # hookSpecificOutput or reads .systemMessage (verified via decompiled
   # Claude Code v2.1.211 during v0.3.3 Task 1). The prior JSON envelope
   # emission reached the model AS instructions ({"continue":true,...})
-  # instead of the summary reaching as context. Emit bare summary text
-  # so PreCompact consumes it correctly.
-  printf '%s\n' "$SUMMARY"
+  # instead of the summary reaching as context. emit_summary prints bare
+  # text on claude-code and codex; on devin it wraps it for --event.
+  emit_summary "$SUMMARY_EVENT" "$SUMMARY" || true
   exit 0
+fi
+
+# --- 5c. Post-compaction summary (marker set by --mark-post-compact) ---
+# Built before any message is claimed, so a failure here can't strand claims.
+if [ "$POST_COMPACT" = true ]; then
+  _build_bridge_summary
+  if [ -z "$SUMMARY" ]; then
+    # Nothing to re-inject (legacy mode, no sessions): drop the marker.
+    rm -f "$POST_COMPACT_MARKER" 2>/dev/null || true
+    POST_COMPACT=false
+  fi
 fi
 
 # --- 6. Normal mode: scan for pending inbox messages ---
@@ -460,11 +524,15 @@ if [ "$TOTAL_COUNT" -eq 0 ]; then
     [ -n "${STOP_COUNTER_FILE:-}" ] && echo "0" > "$STOP_COUNTER_FILE"
     exit 0
   fi
-  echo '{"continue": true}'
-  exit 0
+  if [ "$POST_COMPACT" = false ]; then
+    echo '{"continue": true}'
+    exit 0
+  fi
 fi
 
-if [ "$DRAIN" = true ]; then
+if [ "$TOTAL_COUNT" -eq 0 ]; then
+  SYSTEM_MSG=""
+elif [ "$DRAIN" = true ]; then
   # --drain framing (#27): distinguishes this SessionStart injection from the
   # Default mode header so the agent recognizes it as cold-start backlog that
   # must be handled BEFORE reflexively launching /bridge standby (which now
@@ -472,6 +540,15 @@ if [ "$DRAIN" = true ]; then
   SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pre-queued message(s) — respond BEFORE launching /bridge standby ===${NL}These messages were waiting when this session resumed.${ALL_MESSAGES}${NL}=== END BRIDGE ==="
 else
   SYSTEM_MSG="=== CLAUDE BRIDGE: ${TOTAL_COUNT} pending message(s) ===${NL}You MUST respond to queries and acknowledge pings before doing anything else.${ALL_MESSAGES}${NL}=== END BRIDGE ==="
+fi
+
+# Post-compaction: the summary leads, any pending messages follow, one emission.
+if [ "$POST_COMPACT" = true ]; then
+  if [ -n "$SYSTEM_MSG" ]; then
+    SYSTEM_MSG="${SUMMARY}${NL}${NL}${SYSTEM_MSG}"
+  else
+    SYSTEM_MSG="$SUMMARY"
+  fi
 fi
 
 # --- Stop hook output: block stop and deliver messages in the host's shape ---
@@ -520,8 +597,16 @@ if EMIT_JSON=$(emit_context "$HOOK_EVENT" "$SYSTEM_MSG"); then
 fi
 
 if [ "$EMIT_SUCCESS" = true ]; then
-  _log "OUTPUT mode=$OUTPUT_MODE count=$TOTAL_COUNT event=$HOOK_EVENT"
+  if [ "$POST_COMPACT" = true ]; then
+    _log "OUTPUT mode=$OUTPUT_MODE count=$TOTAL_COUNT event=$HOOK_EVENT post_compact=summary"
+  else
+    _log "OUTPUT mode=$OUTPUT_MODE count=$TOTAL_COUNT event=$HOOK_EVENT"
+  fi
   for F in $FILES_TO_DELETE; do _archive_claimed "$F"; done
+  # Same gate as archival (#28): the marker goes only once the summary is out.
+  if [ "$POST_COMPACT" = true ]; then
+    rm -f "$POST_COMPACT_MARKER" 2>/dev/null || true
+  fi
 else
   _log "RESTORE mode=$OUTPUT_MODE count=$TOTAL_COUNT reason=jq-failed"
   _restore_claimed_files

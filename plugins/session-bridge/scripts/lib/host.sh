@@ -7,7 +7,9 @@
 #   bridge_host_recorded             → claude-code|devin|codex|unknown
 #   emit_context <event> <text>      → hook JSON that adds <text> to context
 #   emit_stop_block <count> <text>   → Stop hook JSON that blocks and delivers <text>
-# The emit_* functions return jq's exit status.
+#   emit_summary <event> <text>      → bridge-state summary: bare text on claude-code
+#                                      and codex, emit_context <event> on devin
+# The emit_* functions return jq's exit status (emit_summary: printf's off Devin).
 
 # $BRIDGE_HOST trimmed and lowercased if it names a known host, else empty.
 # tr rather than ${var,,}: macOS ships bash 3.2.
@@ -38,6 +40,15 @@ emit_context() {
     --arg msg "$2" \
     --arg event "$1" \
     '{continue: true, suppressOutput: false, hookSpecificOutput: {hookEventName: $event, additionalContext: $msg}}'
+}
+
+# Claude Code's PreCompact and Codex's SessionStart(compact) take the summary as
+# bare stdout; Devin only shows the model hook JSON additionalContext.
+emit_summary() {
+  case "$(bridge_host)" in
+    devin) emit_context "$1" "$2" ;;
+    *) printf '%s\n' "$2" ;;
+  esac
 }
 
 emit_stop_block() {
