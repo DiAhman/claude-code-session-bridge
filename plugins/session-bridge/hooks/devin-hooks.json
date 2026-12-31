@@ -1,0 +1,86 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/auto-join.sh\""
+          },
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --drain"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/clear-compacting.sh\""
+          },
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --rate-limited"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --stop-hook"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-compact.sh\""
+          }
+        ]
+      }
+    ],
+    "PostCompaction": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/clear-compacting.sh\""
+          },
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --mark-post-compact"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=devin bash \"${CLAUDE_PLUGIN_ROOT}/scripts/close-session.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

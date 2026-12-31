@@ -58,6 +58,29 @@ assert_contains "codex stop: reason carries the body" "$BODY" "$(echo "$OUTPUT" 
 assert_eq "codex stop: no hookSpecificOutput" "false" "$(echo "$OUTPUT" | jq 'has("hookSpecificOutput")')"
 assert_file_exists "codex stop: message archived to .delivered/" "$INBOX_DIR/.delivered/$MSG_ID.json"
 
+# --- devin Stop: same shape as codex, body only in reason ---
+echo ""
+echo "Test: devin_stop_delivers_body_in_reason"
+IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture devin-stop)"
+MSG_ID=$(BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" query "$BODY")
+OUTPUT=$(BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX" --stop-hook)
+INBOX_DIR="$BRIDGE/projects/devin-stop/sessions/$SID_B/inbox"
+assert_eq "devin stop: decision is block" "block" "$(echo "$OUTPUT" | jq -r '.decision')"
+assert_contains "devin stop: reason carries the body" "$BODY" "$(echo "$OUTPUT" | jq -r '.reason')"
+assert_eq "devin stop: no hookSpecificOutput" "false" "$(echo "$OUTPUT" | jq 'has("hookSpecificOutput")')"
+assert_file_exists "devin stop: message archived to .delivered/" "$INBOX_DIR/.delivered/$MSG_ID.json"
+
+# --- devin --drain: SessionStart additionalContext ---
+echo ""
+echo "Test: devin_drain_emits_session_start_context"
+IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture devin-drain)"
+MSG_ID=$(BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" query "$BODY")
+OUTPUT=$(BRIDGE_HOST=devin BRIDGE_DIR="$BRIDGE" PROJECT_DIR="$PROJ_B" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX" --drain)
+INBOX_DIR="$BRIDGE/projects/devin-drain/sessions/$SID_B/inbox"
+assert_eq "devin drain: hookEventName is SessionStart" "SessionStart" "$(echo "$OUTPUT" | jq -r '.hookSpecificOutput.hookEventName')"
+assert_contains "devin drain: body in additionalContext" "$BODY" "$(echo "$OUTPUT" | jq -r '.hookSpecificOutput.additionalContext')"
+assert_file_exists "devin drain: message archived to .delivered/" "$INBOX_DIR/.delivered/$MSG_ID.json"
+
 # --- claude-code and unset Stop: unchanged baseline, identical to each other ---
 echo ""
 echo "Test: claude_code_and_unset_stop_output_identical_baseline"
