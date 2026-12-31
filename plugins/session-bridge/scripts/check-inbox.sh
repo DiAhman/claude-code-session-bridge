@@ -28,9 +28,11 @@ SCRIPT_PATH_LINE=""
 # exec_command yields after at most 30 s and hands back a session id while the
 # command runs; the model must keep polling that session (an empty write_stdin
 # waits up to 300 s) rather than end its turn. A 280 s listener timeout fits
-# inside one such wait (v0.4.1).
+# inside one such wait (v0.4.1). Esc leaves the listener running as a
+# background terminal; a later launch then gets already_running, and its PID
+# lives in another sandbox PID namespace, so no --stop-existing is offered.
 case "$(bridge_host)" in
-  codex) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"${NL}Standby (codex): run bash \"${SCRIPT_DIR}/bridge-listen.sh\" <session-id> 280 in the FOREGROUND. If the shell tool returns a running session or process id instead of an exit code, the listener is still running: do not end your turn; immediately wait on that same session with a long yield (e.g. write_stdin with empty input and yield_time_ms 300000, or wait on a yielded exec cell) and repeat until it exits. Never end the turn while the listener runs. When it exits, handle the message (or the timeout), then run it again." ;;
+  codex) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"${NL}Standby (codex): run bash \"${SCRIPT_DIR}/bridge-listen.sh\" <session-id> 280 in the FOREGROUND. If the shell tool returns a running session or process id instead of an exit code, the listener is still running: do not end your turn; immediately wait on that same session with a long yield (e.g. write_stdin with empty input and yield_time_ms 300000, or wait on a yielded exec cell) and repeat until it exits. Never end the turn while the listener runs. When it exits, handle the message (or the timeout), then run it again. If it prints BRIDGE_STATUS=already_running, an earlier listener is still running (Esc does not stop it): wait on that session id if you have it, otherwise tell the operator; do not end your turn silently." ;;
   devin) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"" ;;
 esac
 

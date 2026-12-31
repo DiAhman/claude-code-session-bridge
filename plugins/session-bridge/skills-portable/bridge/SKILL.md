@@ -170,7 +170,7 @@ The loop:
    **On Codex, follow the injected `Standby (codex):` line instead of this step:** run the listener in the foreground and keep waiting on its session until it exits. Codex does not notify you when a background command completes, so do not end your turn while the listener runs.
 3. When the background listener completes, **parse the first line** of its output to decide what to do:
    - `BRIDGE_STATUS=delivered` — a message arrived. Remaining lines before `---` are metadata (MESSAGE_ID, FROM_ID, TO_ID, FROM_PROJECT, TYPE, IN_REPLY_TO, CONV_ID); lines after `---` are the content. Proceed to step 4.
-   - `BRIDGE_STATUS=already_running` — your previous listener is still alive. Do **nothing**, do **not** relaunch, do **not** emit any visibility line. End the turn silently.
+   - `BRIDGE_STATUS=already_running` — your previous listener is still alive. Claude Code and Devin: do **nothing**, do **not** relaunch, do **not** emit any visibility line. End the turn silently. On Codex, `already_running` means a listener you can no longer see is still running (Esc leaves it alive): wait on its session id if you still have it, otherwise tell the operator. Do not end the turn silently there.
    - `BRIDGE_STATUS=timeout` — relaunch with timeout 0.
    - No status line / empty output — legacy or transient state. Relaunch once.
 
@@ -228,7 +228,7 @@ The loop:
    - One sentence, under 20 words. Describe the content ("finished migration X", "blocked on Y"), not the mechanics.
    - For `ping` / `session-ended`: omit the colon and summary: `← ping from auth (abc123)`.
    - For `query` / `human-input-needed`: prefix with `⚠` so the user spots it in scrollback: `⚠← query from …: <summary>`.
-   - For `already_running` or `timeout`: emit nothing — silence is correct.
+   - For `already_running` or `timeout`: emit nothing — silence is correct (on Codex, see `already_running` above).
 
 6. **IMMEDIATELY go back to step 2.** Run `bridge-listen.sh` again with `run_in_background: true`, emit `→ standby`, and end your turn. Do NOT stop. Do NOT ask the user what to do next. **Note:** The `Stop` hook may catch additional queued messages before you go idle — if it injects more messages (you'll see "=== CLAUDE BRIDGE: N pending message(s) ===" context), handle those first, then relaunch the listener.
 

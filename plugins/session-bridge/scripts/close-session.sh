@@ -45,16 +45,18 @@ fi
 MANIFEST="$SESSION_DIR/manifest.json"
 [ -f "$MANIFEST" ] || exit 0
 
-# Step 0 (Codex/Devin): another host thread in this cwd shares the
+# Step 0 (Codex only): another host thread in this cwd shares the
 # .claude/bridge-session pointer. Its SessionEnd must not close the session the
 # owning thread is using (lib/host-session.sh). Closes as before when the
 # manifest has no owner, or the hook stdin carries no session_id (a model-run
-# /bridge close, an older host). Claude Code never reads stdin here.
+# /bridge close, an older host). Devin records the owner too, but its
+# SessionEnd payload is unprobed, so Devin closes as before. Claude Code never
+# reads stdin here.
 # shellcheck source=lib/host.sh
 source "$SCRIPT_DIR/lib/host.sh"
 # shellcheck source=lib/host-session.sh
 source "$SCRIPT_DIR/lib/host-session.sh"
-if host_session_tracked; then
+if [ "$(bridge_host)" = codex ]; then
   OWNER=$(jq -r '.hostSessionId // "" | strings' "$MANIFEST" 2>/dev/null || echo "")
   if [ -n "$OWNER" ]; then
     CALLER=$(hook_payload_field "$(read_hook_payload)" session_id)

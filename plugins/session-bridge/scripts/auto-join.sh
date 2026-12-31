@@ -63,7 +63,7 @@ fi
 # Rejoin — project-join.sh reads role/specialty/name from bridge-role automatically
 JOIN_ERR_FILE=$(mktemp /tmp/bridge-join-err.XXXXXX 2>/dev/null || echo "/tmp/bridge-join-err.$$")
 SESSION_ID=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_DIR" BRIDGE_HOOK_SESSION_ID="$HOOK_SESSION_ID" \
-  bash "$SCRIPT_DIR/resume-session.sh" </dev/null 2>"$JOIN_ERR_FILE") || {
+  BRIDGE_HOOK_INVOKED=1 bash "$SCRIPT_DIR/resume-session.sh" </dev/null 2>"$JOIN_ERR_FILE") || {
   DETAIL=$(head -12 "$JOIN_ERR_FILE" 2>/dev/null || echo "unknown error")
   rm -f "$JOIN_ERR_FILE" 2>/dev/null
   ERRMSG="=== BRIDGE RESUME FAILED ===${N}Could not resume session in project '${PROJECT_NAME}'.${N}Detail: ${DETAIL}${N}Run: /bridge project join ${PROJECT_NAME}${N}=== END BRIDGE ==="
@@ -91,6 +91,16 @@ if [ -n "$SPECIALTY" ]; then
 fi
 if [ "$PEER_COUNT" -gt 0 ]; then
   MSG="${MSG}${N}${PEER_COUNT} peer(s) online"
+fi
+# KEEP path: another live thread owns this session (lib/host-session.sh). Tell
+# the model how to take over if that thread is gone: a crashed owner leaves its
+# heartbeat-daemon running, so the session never looks stale on its own.
+if [ -n "$HOOK_SESSION_ID" ]; then
+  OWNER=$(jq -r '.hostSessionId // "" | strings' \
+    "$BRIDGE_DIR/projects/$PROJECT_NAME/sessions/$SESSION_ID/manifest.json" 2>/dev/null || echo "")
+  if [ -n "$OWNER" ] && [ "$OWNER" != "$HOOK_SESSION_ID" ]; then
+    MSG="${MSG}${N}Bridge session ${SESSION_ID} is owned by host thread ${OWNER}; if that thread is gone, run bash \"${SCRIPT_DIR}/resume-session.sh\" to take over."
+  fi
 fi
 MSG="${MSG}${N}=== END BRIDGE ==="
 

@@ -68,6 +68,7 @@ for F in skills/bridge-awareness/SKILL.md commands/bridge.md; do
   assert_contains "$F: Codex standby exception" "On Codex, follow the injected \`Standby (codex):\` line" \
     "$(cat "$PLUGIN_DIR/$F")"
   assert_contains "$F: Codex keeps waiting on the session" "write_stdin" "$(cat "$PLUGIN_DIR/$F")"
+  assert_contains "$F: silent already_running end is not for Codex" "On Codex, \`already_running\` means" "$(cat "$PLUGIN_DIR/$F")"
 done
 
 echo ""

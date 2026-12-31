@@ -86,17 +86,30 @@ for HOST in codex devin; do
   assert_eq "$HOST: active after start" "active" "$(status)"
 
   OUT=$(end "$HOST" "$(payload "$HOST-T2")")
-  assert_eq "$HOST: mismatched SessionEnd: stays active" "active" "$(status)"
-  assert_eq "$HOST: mismatched SessionEnd: owner kept" "$HOST-T1" "$(owner)"
   assert_eq "$HOST: mismatched SessionEnd: no stdout" "" "$OUT"
-  sleep 1
-  assert_eq "$HOST: mismatched SessionEnd: heartbeat-daemon alive" "yes" "$(hb_alive)"
-  assert_contains "$HOST: mismatched SessionEnd: logged" "SKIP close: host session $HOST-T2 is not the owner $HOST-T1" "$(cat "$LOG")"
+  if [ "$HOST" = codex ]; then
+    assert_eq "$HOST: mismatched SessionEnd: stays active" "active" "$(status)"
+    assert_eq "$HOST: mismatched SessionEnd: owner kept" "$HOST-T1" "$(owner)"
+    sleep 1
+    assert_eq "$HOST: mismatched SessionEnd: heartbeat-daemon alive" "yes" "$(hb_alive)"
+    assert_contains "$HOST: mismatched SessionEnd: logged" "SKIP close: host session $HOST-T2 is not the owner $HOST-T1" "$(cat "$LOG")"
+  else
+    # Devin's SessionEnd payload is unprobed: the skip is codex-only (fix round,
+    # Minor 5); Devin still records the owner but closes as before.
+    assert_eq "$HOST: mismatched SessionEnd closes (skip is codex-only)" "offline" "$(status)"
+    assert_eq "$HOST: no SKIP logged" "0" "$(grep -c "SKIP close: host session $HOST-T2" "$LOG" || true)"
+    start "$HOST" "$(payload "$HOST-T1" resume)" >/dev/null   # owner back, active
+  fi
 
   echo "Test: $HOST rebind policy — a second thread does not steal a live owner"
-  start "$HOST" "$(payload "$HOST-T2" startup)" >/dev/null
+  OUT=$(start "$HOST" "$(payload "$HOST-T2" startup)")
   assert_eq "$HOST: live owner kept on another thread's SessionStart" "$HOST-T1" "$(owner)"
   assert_contains "$HOST: keep logged" "KEEP host session owner=$HOST-T1 incoming=$HOST-T2" "$(cat "$LOG")"
+  assert_contains "$HOST: KEEP notice names the owner and the takeover" \
+    "Bridge session $SID is owned by host thread $HOST-T1; if that thread is gone, run bash \"$PLUGIN_DIR/scripts/resume-session.sh\" to take over." \
+    "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
+  OUT=$(start "$HOST" "$(payload "$HOST-T1" resume)")
+  assert_eq "$HOST: no owner notice for the owner itself" "0" "$(grep -c 'is owned by host thread' <<<"$OUT" || true)"
   start "$HOST" "$(payload "$HOST-T1" resume)" >/dev/null
   assert_eq "$HOST: resume of the owner keeps it" "$HOST-T1" "$(owner)"
 
@@ -146,6 +159,29 @@ for HOST in codex devin; do
   end "$HOST" "$(payload "$HOST-T9")" >/dev/null
   assert_eq "$HOST: SessionEnd on an unbound manifest closes" "offline" "$(status)"
 done
+
+echo ""
+echo "Test: model-run resume-session.sh on Codex takes over (CODEX_THREAD_ID)"
+RESUME="$PLUGIN_DIR/scripts/resume-session.sh"
+start codex "$(payload owner-A startup)" >/dev/null 2>&1 || true
+set_field '.hostSessionId = "owner-A" | .status = "active"'
+# model shell: no BRIDGE_HOST, no hook session id, CODEX_THREAD_ID set
+(cd "$PROJECT_A" && env -u BRIDGE_HOST -u BRIDGE_HOOK_SESSION_ID -u BRIDGE_HOOK_INVOKED -u CLAUDECODE CODEX_THREAD_ID=thr-new \
+  BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_A" bash "$RESUME" </dev/null >/dev/null)
+assert_eq "takeover: owner is the model's thread" "thr-new" "$(owner)"
+assert_eq "takeover: active" "active" "$(status)"
+assert_contains "takeover: logged" "TAKEOVER old=owner-A new=thr-new" "$(cat "$LOG")"
+end codex "$(payload owner-A)" >/dev/null
+assert_eq "takeover: the old owner's SessionEnd is skipped" "active" "$(status)"
+# a hook-run resume (via auto-join, no stdin) must not take over even if the
+# hook environment carries CODEX_THREAD_ID
+printf '' | env -u BRIDGE_SESSION_ID BRIDGE_HOST=codex CODEX_THREAD_ID=thr-hook BRIDGE_DIR="$BRIDGE_DIR" \
+  PROJECT_DIR="$PROJECT_A" bash "$AUTO_JOIN" >/dev/null
+assert_eq "hook-run resume without stdin: no takeover" "thr-new" "$(owner)"
+# Claude Code / unknown model shells: no thread id → no change
+(cd "$PROJECT_A" && env -u BRIDGE_HOST -u CODEX_THREAD_ID CLAUDECODE=1 \
+  BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_A" bash "$RESUME" </dev/null >/dev/null)
+assert_eq "claude-code model shell: owner unchanged" "thr-new" "$(owner)"
 
 echo ""
 echo "Test: stdin read never blocks (an open pipe that never sends EOF)"

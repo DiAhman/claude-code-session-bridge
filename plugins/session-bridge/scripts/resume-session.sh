@@ -63,7 +63,8 @@ SAVED_NAME=$(jq -r '.name // ""' "$BRIDGE_ROLE_FILE")
 source "$SCRIPT_DIR/lib/stale-check.sh"
 
 # Host thread binding (Codex/Devin, lib/host-session.sh). auto-join.sh passes
-# the SessionStart hook's session_id; decide before the status flips to active.
+# the SessionStart hook's session_id (and BRIDGE_HOOK_INVOKED=1); decide before
+# the status flips to active.
 HOST_SESSION_BIND=""
 if [ -n "${BRIDGE_HOOK_SESSION_ID:-}" ]; then
   # shellcheck source=lib/host-session.sh
@@ -76,6 +77,16 @@ if [ -n "${BRIDGE_HOOK_SESSION_ID:-}" ]; then
     [ "$BIND_REASON" = owner ] || _bind_log "BIND host session $BRIDGE_HOOK_SESSION_ID ($BIND_REASON)"
   else
     _bind_log "KEEP host session owner=$(jq -r '.hostSessionId' "$MANIFEST") incoming=$BRIDGE_HOOK_SESSION_ID"
+  fi
+elif [ -z "${BRIDGE_HOOK_INVOKED:-}" ] && [ -n "${CODEX_THREAD_ID:-}" ] && [ "$(bridge_host_recorded)" = codex ]; then
+  # Explicit takeover: the Codex model ran this script itself (the KEEP notice
+  # tells it to when the owning thread is gone). Its thread id is
+  # $CODEX_THREAD_ID, as in project-join.sh; bind it unconditionally.
+  HOST_SESSION_BIND="$CODEX_THREAD_ID"
+  OLD_OWNER=$(jq -r '.hostSessionId // "none" | strings' "$MANIFEST" 2>/dev/null || echo none)
+  if [ "$OLD_OWNER" != "$CODEX_THREAD_ID" ]; then
+    echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] ($$ resume-session) TAKEOVER old=${OLD_OWNER:-none} new=$CODEX_THREAD_ID" \
+      >> "$SESSION_DIR/bridge-listen.log" 2>/dev/null || true
   fi
 fi
 

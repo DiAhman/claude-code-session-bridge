@@ -98,7 +98,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/bridge-listen.sh" "$MY_SESSION" 0
 When the background listener completes, parse the **first line** to decide what to do:
 
 - `BRIDGE_STATUS=delivered` — a message arrived. Metadata + content follow. Handle the message, emit the two visibility lines (see below), then launch a new listener.
-- `BRIDGE_STATUS=already_running` — your previous listener is still alive. Do **nothing**, do **not** relaunch, do **not** narrate. Just end the turn silently.
+- `BRIDGE_STATUS=already_running` — your previous listener is still alive. Claude Code and Devin: do **nothing**, do **not** relaunch, do **not** narrate. Just end the turn silently. On Codex, `already_running` means a listener you can no longer see is still running (Esc leaves it alive): wait on its session id if you still have it, otherwise tell the operator. Do not end the turn silently there.
 - `BRIDGE_STATUS=timeout` — the listener hit its timeout (only fires if you passed a non-zero timeout, which you shouldn't). Relaunch with timeout 0.
 - **No `BRIDGE_STATUS=` line / empty output** — legacy or transient state. Relaunch once.
 
@@ -117,7 +117,7 @@ Summary rules:
 - For `query` and `human-input-needed`: prefix the arrow with `⚠` so the user spots it in scrollback: `⚠← query from …: <summary>`.
 - For `recipient-stale`: use the `⚠` warning form on its own line (no `←` arrow): `⚠ recipient-stale: <name> (<id>) unresponsive since <last-heartbeat> — <msg-id> queued, may need user nudge`.
 - For `session-removed`: use the standard `←` form with reason as the summary: `← session-removed from <name> (<id>): <reason>`.
-- For `already_running` or `timeout`: emit nothing. Silence is correct.
+- For `already_running` or `timeout`: emit nothing. Silence is correct (on Codex, see `already_running` above).
 
 Examples:
 ```
@@ -139,7 +139,7 @@ Examples:
 
 If your role is `orchestrator`, expect frequent listener relaunches. You are the hub for every specialist, so a steady stream of `task-update`/`task-complete` messages is normal — that is NOT looping, it's load.
 
-- Do **not** double-launch "just in case." If you see `BRIDGE_STATUS=already_running`, your previous listener is still alive. End the turn.
+- Do **not** double-launch "just in case." If you see `BRIDGE_STATUS=already_running`, your previous listener is still alive. End the turn (not on Codex: see above).
 - Between messages, the Stop hook drains any queue at turn boundaries. You do not need to relaunch the listener inside the same turn.
 - Keep message handling turns **tight**: read, emit the two visibility lines, respond via `send-message.sh`, relaunch. Do not narrate the mechanics of "I'm about to launch the listener in the background" — the `→ standby` line is sufficient.
 - Token burn scales with specialist chatter, not with bugs. If the conversation is noisy, reduce the frequency of `task-update` messages from specialists (encourage `task-complete`-only unless a milestone genuinely needs reporting).
