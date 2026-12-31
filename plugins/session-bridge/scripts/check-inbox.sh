@@ -270,7 +270,7 @@ if [ "$SUMMARY_ONLY" = true ]; then
     if [ -n "$CONV_INFO" ]; then
       SUMMARY="${SUMMARY}\n\nActive conversations:${CONV_INFO}"
     fi
-    SUMMARY="${SUMMARY}\n\nTo send messages, use Bash: \${CLAUDE_PLUGIN_ROOT}/scripts/send-message.sh <peer-id> <type> \"<content>\" [in-reply-to]\n=== END BRIDGE ==="
+    SUMMARY="${SUMMARY}\n\nTo send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]\n=== END BRIDGE ==="
   else
     # Legacy: scan all sessions
     for MANIFEST in "$SESSIONS_DIR"/*/manifest.json; do
@@ -285,7 +285,7 @@ if [ "$SUMMARY_ONLY" = true ]; then
       exit 0
     fi
 
-    SUMMARY="=== CLAUDE BRIDGE STATE ===\nActive sessions:${SESSION_INFO}\n\nTo send messages, use Bash: \${CLAUDE_PLUGIN_ROOT}/scripts/send-message.sh <peer-id> <type> \"<content>\" [in-reply-to]\n=== END BRIDGE ==="
+    SUMMARY="=== CLAUDE BRIDGE STATE ===\nActive sessions:${SESSION_INFO}\n\nTo send messages, use Bash: bash \"${SCRIPT_DIR}/send-message.sh\" <peer-id> <type> \"<content>\" [in-reply-to]\n=== END BRIDGE ==="
   fi
 
   # NOTE (updated 2026-08-05 for v0.3.4): PreCompact's hook executor uses
@@ -366,7 +366,7 @@ if [ -n "$MY_PROJECT_ID" ]; then
       fi
       ALL_MESSAGES="${ALL_MESSAGES}\nContent: ${CONTENT}"
       ALL_MESSAGES="${ALL_MESSAGES}\n"
-      ALL_MESSAGES="${ALL_MESSAGES}\nTo respond: BRIDGE_SESSION_ID=${TO_ID} bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/send-message.sh\" ${FROM_ID} response \"Your answer\" --reply-to ${MSG_ID} --conversation ${CONV_ID}"
+      ALL_MESSAGES="${ALL_MESSAGES}\nTo respond: BRIDGE_SESSION_ID=${TO_ID} bash \"${SCRIPT_DIR}/send-message.sh\" ${FROM_ID} response \"Your answer\" --reply-to ${MSG_ID} --conversation ${CONV_ID}"
       ALL_MESSAGES="${ALL_MESSAGES}\n"
 
       # Defer deletion — will delete AFTER output is written to stdout
@@ -442,7 +442,7 @@ else
       fi
       ALL_MESSAGES="${ALL_MESSAGES}\nContent: ${CONTENT}"
       ALL_MESSAGES="${ALL_MESSAGES}\n"
-      ALL_MESSAGES="${ALL_MESSAGES}\nTo respond: BRIDGE_SESSION_ID=${TO_ID} bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/send-message.sh\" ${FROM_ID} response \"Your answer\" ${MSG_ID}"
+      ALL_MESSAGES="${ALL_MESSAGES}\nTo respond: BRIDGE_SESSION_ID=${TO_ID} bash \"${SCRIPT_DIR}/send-message.sh\" ${FROM_ID} response \"Your answer\" ${MSG_ID}"
       ALL_MESSAGES="${ALL_MESSAGES}\n"
 
       # Defer deletion — will delete AFTER output is written

@@ -162,7 +162,7 @@ if [ -z "${BRIDGE_STANDBY_IGNORE_PENDING:-}" ]; then
   done
   if [ "$PENDING_COUNT" -gt 0 ]; then
     echo "BRIDGE_STATUS=pending_messages"
-    echo "bridge-listen refused: $PENDING_COUNT pre-queued message(s) in inbox. Run 'bash \${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh' to drain, OR set BRIDGE_STANDBY_IGNORE_PENDING=1 to bypass." >&2
+    echo "bridge-listen refused: $PENDING_COUNT pre-queued message(s) in inbox. Run 'bash \"${SCRIPT_DIR}/check-inbox.sh\"' to drain, OR set BRIDGE_STANDBY_IGNORE_PENDING=1 to bypass." >&2
     exit 1
   fi
 fi
