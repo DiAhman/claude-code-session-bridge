@@ -6,12 +6,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/auto-join.sh\"",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/auto-join.sh\"",
             "async": false
           },
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --drain",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --drain",
             "async": false
           }
         ]
@@ -23,12 +23,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/clear-compacting.sh\"",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/clear-compacting.sh\"",
             "async": false
           },
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\"",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\"",
             "async": false
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --rate-limited",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --rate-limited",
             "async": false
           }
         ]
@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --stop-hook",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --stop-hook",
             "async": false
           }
         ]
@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/close-session.sh\"",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/close-session.sh\"",
             "async": false
           }
         ]
@@ -76,12 +76,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-compact.sh\"",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-compact.sh\"",
             "async": false
           },
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --summary-only",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --summary-only",
             "async": false
           }
         ]

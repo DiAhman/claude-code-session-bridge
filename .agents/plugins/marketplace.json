@@ -1,0 +1,20 @@
+{
+  "name": "session-bridge",
+  "interface": {
+    "displayName": "Session Bridge"
+  },
+  "plugins": [
+    {
+      "name": "session-bridge",
+      "source": {
+        "source": "local",
+        "path": "./plugins/session-bridge"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

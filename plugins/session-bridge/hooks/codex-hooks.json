@@ -1,0 +1,86 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/auto-join.sh\""
+          },
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --drain"
+          }
+        ]
+      },
+      {
+        "matcher": "^compact$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/clear-compacting.sh\""
+          },
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --summary-only"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/clear-compacting.sh\""
+          },
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --rate-limited"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/check-inbox.sh\" --stop-hook"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-compact.sh\""
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=codex bash \"${CLAUDE_PLUGIN_ROOT}/scripts/close-session.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

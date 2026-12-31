@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# tests/test-hooks-config.sh — Per-host hook wiring: Claude Code hooks.json,
+# Codex hooks/manifest/marketplace, and no-op behaviour in non-bridge sessions.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$PLUGIN_DIR/../.." && pwd)"
+source "$SCRIPT_DIR/test-helpers.sh"
+
+TEST_TMPDIR=$(mktemp -d)
+trap 'rm -rf "$TEST_TMPDIR"' EXIT
+
+CLAUDE_HOOKS="$PLUGIN_DIR/hooks/hooks.json"
+CODEX_HOOKS="$PLUGIN_DIR/hooks/codex-hooks.json"
+CLAUDE_MANIFEST="$PLUGIN_DIR/.claude-plugin/plugin.json"
+CODEX_MANIFEST="$PLUGIN_DIR/.codex-plugin/plugin.json"
+MARKETPLACE="$REPO_ROOT/.agents/plugins/marketplace.json"
+
+commands_of() {
+  jq -r '.hooks[][].hooks[].command' "$1" 2>/dev/null || true
+}
+
+echo "=== test-hooks-config.sh ==="
+
+# --- Command prefixes and referenced scripts ---
+for PAIR in "claude-code:$CLAUDE_HOOKS" "codex:$CODEX_HOOKS"; do
+  HOST="${PAIR%%:*}"
+  FILE="${PAIR#*:}"
+  PREFIX="BRIDGE_HOST=$HOST bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/"
+  COUNT=0
+  BAD_PREFIX=""
+  BAD_SCRIPT=""
+  while IFS= read -r CMD; do
+    [ -n "$CMD" ] || continue
+    COUNT=$((COUNT + 1))
+    case "$CMD" in
+      "$PREFIX"*) ;;
+      *) BAD_PREFIX="$BAD_PREFIX [$CMD]" ;;
+    esac
+    REL="${CMD#*\$\{CLAUDE_PLUGIN_ROOT\}/}"
+    REL="${REL%%\"*}"
+    [ -s "$PLUGIN_DIR/$REL" ] || BAD_SCRIPT="$BAD_SCRIPT [$REL]"
+  done < <(commands_of "$FILE")
+  assert_eq "$HOST hooks: file has commands" "yes" "$([ "$COUNT" -gt 0 ] && echo yes || echo no)"
+  assert_eq "$HOST hooks: every command starts with the host prefix" "" "$BAD_PREFIX"
+  assert_eq "$HOST hooks: every referenced script exists and is non-empty" "" "$BAD_SCRIPT"
+
+  ASYNC=$(jq '[.hooks[][].hooks[] | select(.async == true)] | length' "$FILE" 2>/dev/null || echo "unreadable")
+  assert_eq "$HOST hooks: no handler is async" "0" "$ASYNC"
+done
+
+# --- Codex events and handler table ---
+EVENTS=$(jq -r '.hooks | keys_unsorted | join(" ")' "$CODEX_HOOKS" 2>/dev/null || echo "")
+assert_eq "codex hooks: event set" \
+  "SessionStart UserPromptSubmit PostToolUse Stop PreCompact SessionEnd" "$EVENTS"
+
+TABLE=$(jq -r '
+  .hooks | to_entries[] | .key as $event | .value[] | (.matcher // "-") as $matcher | .hooks[]
+  | "\($event) \($matcher) \(.command | sub("^.*/scripts/"; "") | sub("\""; ""))"
+' "$CODEX_HOOKS" 2>/dev/null || echo "")
+EXPECTED_TABLE='SessionStart startup|resume|clear|compact auto-join.sh
+SessionStart startup|resume|clear|compact check-inbox.sh --drain
+SessionStart ^compact$ clear-compacting.sh
+SessionStart ^compact$ check-inbox.sh --summary-only
+UserPromptSubmit - clear-compacting.sh
+UserPromptSubmit - check-inbox.sh
+PostToolUse - check-inbox.sh --rate-limited
+Stop - check-inbox.sh --stop-hook
+PreCompact - pre-compact.sh
+SessionEnd - close-session.sh'
+assert_eq "codex hooks: matchers, scripts, args and order" "$EXPECTED_TABLE" "$TABLE"
+
+EXTRA_KEYS=$(jq -r '[.hooks[][].hooks[] | keys[]] | unique | join(" ")' "$CODEX_HOOKS" 2>/dev/null || echo "")
+assert_eq "codex hooks: handlers carry only type and command" "command type" "$EXTRA_KEYS"
+
+# --- Codex manifest ---
+WANT_VERSION=$(jq -r '.version' "$CLAUDE_MANIFEST")
+assert_json_field "codex manifest: name" "$CODEX_MANIFEST" '.name' "session-bridge"
+assert_json_field "codex manifest: version matches Claude manifest" "$CODEX_MANIFEST" '.version' "$WANT_VERSION"
+assert_json_field "codex manifest: skills dir" "$CODEX_MANIFEST" '.skills' "./skills/"
+HOOKS_REL=$(jq -r '.hooks // ""' "$CODEX_MANIFEST" 2>/dev/null || echo "")
+assert_file_exists "codex manifest: hooks points to an existing file" "$PLUGIN_DIR/${HOOKS_REL:-missing}"
+
+# --- Repo-root marketplace ---
+assert_json_field "marketplace: name" "$MARKETPLACE" '.name' "session-bridge"
+assert_json_field "marketplace: display name" "$MARKETPLACE" '.interface.displayName' "Session Bridge"
+assert_json_field "marketplace: exactly one plugin" "$MARKETPLACE" '.plugins | length' "1"
+assert_json_field "marketplace: plugin name" "$MARKETPLACE" '.plugins[0].name' "session-bridge"
+assert_json_field "marketplace: source kind" "$MARKETPLACE" '.plugins[0].source.source' "local"
+assert_json_field "marketplace: source path" "$MARKETPLACE" '.plugins[0].source.path' "./plugins/session-bridge"
+assert_json_field "marketplace: installation policy" "$MARKETPLACE" '.plugins[0].policy.installation' "AVAILABLE"
+assert_json_field "marketplace: authentication policy" "$MARKETPLACE" '.plugins[0].policy.authentication' "ON_INSTALL"
+assert_json_field "marketplace: category" "$MARKETPLACE" '.plugins[0].category' "Developer Tools"
+
+# --- Review Focus 4: every codex hook is a no-op in a non-bridge session ---
+# Each command runs exactly as configured, from an empty unrelated directory.
+N=0
+while IFS= read -r CMD; do
+  [ -n "$CMD" ] || continue
+  N=$((N + 1))
+  CASE_DIR="$TEST_TMPDIR/case-$N"
+  mkdir -p "$CASE_DIR/unrelated" "$CASE_DIR/home"
+  SHORT="${CMD#*/scripts/}"
+  LABEL="non-bridge #$N ${SHORT/\"/}"
+
+  RC=0
+  OUT=$(cd "$CASE_DIR/unrelated" && env -u BRIDGE_SESSION_ID -u BRIDGE_HOST -u PROJECT_DIR -u STALE_CONV_DAYS \
+    HOME="$CASE_DIR/home" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" BRIDGE_DIR="$CASE_DIR/bridge" \
+    bash -c "$CMD" </dev/null 2>/dev/null) || RC=$?
+
+  assert_eq "$LABEL: exit 0" "0" "$RC"
+  case "$OUT" in
+    ""|'{"continue": true}') OUT_OK=yes ;;
+    *) OUT_OK="$OUT" ;;
+  esac
+  assert_eq "$LABEL: stdout empty or bare continue" "yes" "$OUT_OK"
+  assert_eq "$LABEL: cwd left empty" "" "$(find "$CASE_DIR/unrelated" -mindepth 1)"
+  LEFT=""
+  [ -e "$CASE_DIR/bridge" ] && LEFT=$(find "$CASE_DIR/bridge" -mindepth 1)
+  assert_eq "$LABEL: bridge dir untouched" "" "$LEFT"
+  assert_eq "$LABEL: home left empty" "" "$(find "$CASE_DIR/home" -mindepth 1)"
+done < <(commands_of "$CODEX_HOOKS")
+assert_eq "non-bridge: all 10 codex hook commands exercised" "10" "$N"
+
+print_results
