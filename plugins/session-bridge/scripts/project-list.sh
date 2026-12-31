@@ -3,7 +3,8 @@
 # Env: BRIDGE_DIR (default: ~/.claude/session-bridge)
 set -euo pipefail
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 PROJECTS_DIR="$BRIDGE_DIR/projects"
 
 if [ ! -d "$PROJECTS_DIR" ]; then

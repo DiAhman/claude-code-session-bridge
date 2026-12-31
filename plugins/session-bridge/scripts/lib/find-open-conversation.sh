@@ -12,7 +12,8 @@
 #   Skips conversations whose .status is "resolved".
 #   Matches participant pairs in either (initiator,responder) order.
 
-: "${BRIDGE_DIR:=$HOME/.claude/session-bridge}"
+# shellcheck source=bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/bridge-dir.sh"
 
 find_open_conversation() {
   local SENDER="$1" RECIPIENT="$2" PROJECT="$3"

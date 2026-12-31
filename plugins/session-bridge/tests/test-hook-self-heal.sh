@@ -91,7 +91,7 @@ for MODE in default rate-limited drain; do
   assert_eq "$MODE: tick refreshed" "yes" "$([ "$(cat "$SD/heartbeat-daemon.tick")" \> "$OLD_TICK" ] && echo yes || echo no)"
   W=$(cat "$SD/watcher.pid" 2>/dev/null || echo "")
   assert_eq "$MODE: watcher alive (anchored)" "yes" \
-    "$(is_producer_alive "$W" 'inbox-watcher\.sh' "$SID" && echo yes || echo no)"
+    "$(is_producer_alive "$W" 'inbox-watcher\.sh' "$SID" "$PROJ" && echo yes || echo no)"
   assert_eq "$MODE: one heartbeat-daemon" "1" "$(count_hb "$SD")"
   assert_eq "$MODE: one watcher" "1" "$(count_w "$SID")"
   # a second run with everything alive spawns nothing

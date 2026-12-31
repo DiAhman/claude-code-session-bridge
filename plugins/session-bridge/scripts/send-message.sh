@@ -40,7 +40,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 SENDER_ID="${BRIDGE_SESSION_ID:?BRIDGE_SESSION_ID must be set}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/stale-check.sh

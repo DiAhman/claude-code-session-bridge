@@ -13,7 +13,8 @@ RESPONDER="${3:?Missing responder-id}"
 TOPIC="${4:?Missing topic}"
 shift 4
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 CONV_DIR="$BRIDGE_DIR/projects/$PROJECT_ID/conversations"
 
 if [ ! -d "$CONV_DIR" ]; then

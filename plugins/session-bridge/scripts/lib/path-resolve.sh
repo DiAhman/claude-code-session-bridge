@@ -12,7 +12,8 @@
 #   resolve_project_id <session-id>      → manifest .projectId or empty
 #   assert_same_project <caller> <target> → exit 0 iff both share a project-id
 
-: "${BRIDGE_DIR:=$HOME/.claude/session-bridge}"
+# shellcheck source=bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/bridge-dir.sh"
 
 resolve_session_dir() {
   local SID="$1"

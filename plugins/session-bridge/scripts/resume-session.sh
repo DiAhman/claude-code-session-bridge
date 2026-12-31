@@ -9,7 +9,8 @@ set -euo pipefail
 
 command -v jq >/dev/null 2>&1 || { echo "Error: jq is required." >&2; exit 1; }
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 PROJECT_DIR="${PROJECT_DIR:-$(pwd)}"
 BRIDGE_SESSION_FILE="$PROJECT_DIR/.claude/bridge-session"
 BRIDGE_ROLE_FILE="$PROJECT_DIR/.claude/bridge-role"

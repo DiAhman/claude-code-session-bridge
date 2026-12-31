@@ -9,7 +9,8 @@ set -euo pipefail
 command -v jq >/dev/null 2>&1 || { echo "Error: jq is required." >&2; exit 1; }
 
 PROJECT_NAME="${1:?Usage: project-create.sh <project-name>}"
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 PROJECT_DIR="$BRIDGE_DIR/projects/$PROJECT_NAME"
 
 if [ -d "$PROJECT_DIR" ]; then

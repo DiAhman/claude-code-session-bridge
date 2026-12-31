@@ -63,7 +63,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 
 # Restore claimed files on output failure — prevents message loss when jq crashes
 _restore_claimed_files() {
@@ -523,7 +524,13 @@ if [ -n "$MY_PROJECT_ID" ]; then
       fi
       ALL_MESSAGES="${ALL_MESSAGES}${NL}Content: ${CONTENT}"
       ALL_MESSAGES="${ALL_MESSAGES}${NL}"
-      ALL_MESSAGES="${ALL_MESSAGES}${NL}To respond: BRIDGE_SESSION_ID=${TO_ID} bash \"${SCRIPT_DIR}/send-message.sh\" ${FROM_ID} response \"Your answer\" --reply-to ${MSG_ID} --conversation ${CONV_ID}"
+      # ping, routing-query, session-ended and recipient-stale carry no
+      # conversation: a bare trailing --conversation would make the command fail.
+      RESPOND_CONV=""
+      if [ -n "$CONV_ID" ] && [ "$CONV_ID" != "null" ]; then
+        RESPOND_CONV=" --conversation ${CONV_ID}"
+      fi
+      ALL_MESSAGES="${ALL_MESSAGES}${NL}To respond: BRIDGE_SESSION_ID=${TO_ID} bash \"${SCRIPT_DIR}/send-message.sh\" ${FROM_ID} response \"Your answer\" --reply-to ${MSG_ID}${RESPOND_CONV}"
       ALL_MESSAGES="${ALL_MESSAGES}${NL}"
 
       # Defer deletion — will delete AFTER output is written to stdout

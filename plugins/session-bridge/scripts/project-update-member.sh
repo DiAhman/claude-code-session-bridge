@@ -11,7 +11,8 @@ PROJECT_NAME="${1:?Usage: project-update-member.sh <project-name> <session-id> [
 TARGET_SESSION="${2:?Missing session-id}"
 shift 2
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 MANIFEST="$BRIDGE_DIR/projects/$PROJECT_NAME/sessions/$TARGET_SESSION/manifest.json"
 
 if [ ! -f "$MANIFEST" ]; then

@@ -9,7 +9,8 @@ set -euo pipefail
 command -v jq >/dev/null 2>&1 || { echo "Error: jq is required." >&2; exit 1; }
 
 SESSION_ID="${1:?Usage: remove-session.sh <session-id>}"
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 # Resolve session dir + project
@@ -49,13 +50,15 @@ fi
 # Kill daemons (give them a chance to log their exit). A PID file can hold a
 # reused PID, so each kill also checks the program and this session's argument.
 kill_if_ours() {
-  local PID_FILE="$1" PROGRAM_RE="$2" ANCHOR="$3" P
+  local PID_FILE="$1" PROGRAM_RE="$2" P
+  shift 2
   [ -f "$PID_FILE" ] || return 0
   P=$(cat "$PID_FILE" 2>/dev/null || echo "")
-  is_producer_alive "$P" "$PROGRAM_RE" "$ANCHOR" && kill "$P" 2>/dev/null || true
+  is_producer_alive "$P" "$PROGRAM_RE" "$@" && kill "$P" 2>/dev/null || true
 }
 kill_if_ours "$SESSION_DIR/heartbeat-daemon.pid" 'heartbeat-daemon\.sh' "$SESSION_DIR"
-kill_if_ours "$SESSION_DIR/watcher.pid" 'inbox-watcher\.sh' "$SESSION_ID"
+kill_if_ours "$SESSION_DIR/watcher.pid" 'inbox-watcher\.sh' "$SESSION_ID" \
+  "$(basename "$(dirname "$(dirname "$SESSION_DIR")")")"
 kill_if_ours "$SESSION_DIR/bridge-listen-child.pid" '(inotifywait|fswatch)' "$SESSION_DIR/inbox"
 
 # Notify peers in the same project (project-scoped only)

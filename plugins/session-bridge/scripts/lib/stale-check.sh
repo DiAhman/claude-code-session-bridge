@@ -5,10 +5,11 @@
 #   get_heartbeat_age <heartbeat-file>     → echoes age in seconds (or 99999999 if missing)
 #   heartbeat_is_fresh <session-dir>        → exit 0 if the daemon's own tick is younger
 #                                              than 2 * HEARTBEAT_INTERVAL + 5 seconds
-#   is_producer_alive <pid> [regex] [anchor]
-#                                            → exit 0 if alive AND cmdline runs that program
-#                                              (default: heartbeat-daemon.sh) AND, if given,
-#                                              carries <anchor> as a literal argument
+#   is_producer_alive <pid> [regex] [anchor...]
+#                                            → exit 0 if alive AND its exact argv runs that
+#                                              program (default: heartbeat-daemon.sh) with,
+#                                              if given, exactly the anchors as its arguments
+#                                              (script) or among them (listener child)
 #   is_stale <session-dir> <threshold-sec>  → exit 0 if session is stale
 #   set_status <manifest-file> <new-status> → atomic manifest update
 #   write_heartbeat <session-dir>           → atomic mktemp+mv timestamp write
@@ -25,10 +26,13 @@
 #   ensure_watcher_alive <session-dir> <session-id> <project-id> [--host-view]
 #                                            → relaunch inbox-watcher.sh if none runs for
 #                                              this session (same lock and detach rules)
-#   producer_pids <regex> <anchor> [anchor2] → PIDs running that program with the
-#                                              anchor(s) as literal arguments
+#   producer_pids <regex> <anchor...>       → PIDs whose exact argv runs that program
+#                                              with the anchor(s) (is_producer_alive rules)
 #   Both ensure_* helpers wait at most 3s for their lock and skip the spawn on
 #   timeout (_bridge_lock); without flock they spawn unlocked.
+
+# shellcheck source=bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/bridge-dir.sh"
 
 get_heartbeat_age() {
   local HB_FILE="$1"
@@ -62,23 +66,62 @@ heartbeat_is_fresh() {
   [ "$AGE" -lt $((2 * ${HEARTBEAT_INTERVAL:-60} + 5)) ]
 }
 
+# is_producer_alive <pid> [regex] [anchor...] — see the header. On Linux the
+# match is on the exact argv from /proc/<pid>/cmdline (NUL-separated, so spaces
+# inside a path stay inside one argument):
+#   - a script regex (ends in \.sh): argv0 is bash or sh, argv1 ends in
+#     /<script>, and, when anchors are given, argv2.. is exactly the anchors, in
+#     order and nothing more. `bash <…>/heartbeat-daemon.sh <session-dir>` and
+#     `bash <…>/inbox-watcher.sh <sid> <project>` are the only launch shapes.
+#   - any other regex (the listener child): argv0 is that program, or
+#     `timeout` with that program later in argv; each anchor is one whole
+#     argument.
+# So `grep -r heartbeat-daemon.sh <dir>`, `pgrep -fa "…"` or `sh -c "… # …"`
+# never match. Without /proc (macOS), `ps` gives one joined string and the
+# looser word match is the fallback.
 is_producer_alive() {
   local PID="$1"
   local SCRIPT_RE="${2:-heartbeat-daemon\.sh}"
-  local ANCHOR="${3:-}"
-  local CMD
+  local ANCHORS=("${@:3}")
+  local CMD A I FOUND
   # Positive integers only: `kill -0 0` succeeds, and `kill 0` signals our whole group.
   [[ "$PID" =~ ^[0-9]+$ ]] && [ "$PID" -gt 0 ] || return 1
   kill -0 "$PID" 2>/dev/null || return 1
   # Defensive: verify the PID is actually running our program (guards against PID reuse)
   if [ -r "/proc/$PID/cmdline" ]; then
-    # Linux: read /proc/<pid>/cmdline (null-separated)
-    CMD=$({ tr '\0' ' ' < "/proc/$PID/cmdline"; } 2>/dev/null) || return 1
-  else
-    # macOS: use ps
-    CMD=$(ps -p "$PID" -o command= 2>/dev/null) || return 1
+    local ARGV=()
+    mapfile -d '' -t ARGV < "/proc/$PID/cmdline" 2>/dev/null || return 1
+    [ "${#ARGV[@]}" -ge 1 ] || return 1
+    if [[ "$SCRIPT_RE" == *'\.sh' ]]; then
+      case "${ARGV[0]##*/}" in bash|sh) ;; *) return 1 ;; esac
+      [ "${#ARGV[@]}" -ge 2 ] && [[ "${ARGV[1]}" =~ /${SCRIPT_RE}$ ]] || return 1
+      [ "${#ANCHORS[@]}" -eq 0 ] && return 0
+      [ "${#ARGV[@]}" -eq $((2 + ${#ANCHORS[@]})) ] || return 1
+      for I in "${!ANCHORS[@]}"; do
+        [ "${ARGV[$((I + 2))]}" = "${ANCHORS[$I]}" ] || return 1
+      done
+      return 0
+    fi
+    if ! [[ "${ARGV[0]##*/}" =~ ^${SCRIPT_RE}$ ]]; then
+      [ "${ARGV[0]##*/}" = timeout ] || return 1
+      FOUND=no
+      for A in "${ARGV[@]:1}"; do
+        [[ "${A##*/}" =~ ^${SCRIPT_RE}$ ]] && { FOUND=yes; break; }
+      done
+      [ "$FOUND" = yes ] || return 1
+    fi
+    for A in ${ANCHORS[@]+"${ANCHORS[@]}"}; do
+      FOUND=no
+      for I in "${ARGV[@]:1}"; do [ "$I" = "$A" ] && { FOUND=yes; break; }; done
+      [ "$FOUND" = yes ] || return 1
+    done
+    return 0
   fi
-  [ -z "$ANCHOR" ] || [[ " $CMD " == *" $ANCHOR "* ]] || return 1
+  # macOS: use ps
+  CMD=$(ps -p "$PID" -o command= 2>/dev/null) || return 1
+  for A in ${ANCHORS[@]+"${ANCHORS[@]}"}; do
+    [[ " $CMD " == *" $A "* ]] || return 1
+  done
   printf '%s\n' "$CMD" | grep -qE "(^|/| )${SCRIPT_RE}( |$)"
 }
 
@@ -142,24 +185,25 @@ set_lifecycle() {
     || { rm -f "$TMP"; return 1; }
 }
 
-# _producer_running <regex> <anchor> [<anchor2>] — exit 0 if some process runs
-# that program with the anchor(s) as literal arguments. For --host-view callers,
+# _producer_running <regex> <anchor...> — exit 0 if some process's exact argv
+# runs that program with the anchor(s). For --host-view callers,
 # who see sandboxed processes too, so a pid file is not needed to find them.
 _producer_running() {
   [ -n "$(producer_pids "$@")" ]
 }
 
-# producer_pids <regex> <anchor> [<anchor2>] — print the PIDs that run that
-# program with the anchor(s) as literal arguments, one per line. Empty anchors
-# match nothing, so a caller with an unset session dir cannot list every daemon.
+# producer_pids <regex> <anchor...> — print the PIDs whose exact argv runs that
+# program with the anchor(s) (is_producer_alive rules), one per line. No anchor,
+# or an empty one, matches nothing, so a caller with an unset session dir
+# cannot list every daemon.
 producer_pids() {
-  local RE="$1" A1="$2" A2="${3:-}" P
-  [ -n "$A1" ] || return 0
+  local RE="$1" A P
+  shift
+  [ "$#" -ge 1 ] || return 0
+  for A in "$@"; do [ -n "$A" ] || return 0; done
   command -v pgrep >/dev/null 2>&1 || return 0
   for P in $(pgrep -f "$RE" 2>/dev/null || true); do
-    is_producer_alive "$P" "$RE" "$A1" || continue
-    [ -z "$A2" ] || is_producer_alive "$P" "$RE" "$A2" || continue
-    echo "$P"
+    is_producer_alive "$P" "$RE" "$@" && echo "$P"
   done
   return 0
 }
@@ -271,8 +315,7 @@ ensure_watcher_alive() {
   [ -n "$SID" ] && [ -n "$PROJ" ] && [ -d "$SESSION_DIR" ] || return 1
 
   [ -f "$PID_FILE" ] && PID=$(cat "$PID_FILE" 2>/dev/null)
-  if [ -n "$PID" ] && is_producer_alive "$PID" 'inbox-watcher\.sh' "$SID" \
-    && is_producer_alive "$PID" 'inbox-watcher\.sh' "$PROJ"; then
+  if [ -n "$PID" ] && is_producer_alive "$PID" 'inbox-watcher\.sh' "$SID" "$PROJ"; then
     return 0
   fi
   if [ "$HOST_VIEW" = --host-view ] && _producer_running 'inbox-watcher\.sh' "$SID" "$PROJ"; then
@@ -285,8 +328,7 @@ ensure_watcher_alive() {
 
     local RECHECK_PID=""
     [ -f "$PID_FILE" ] && RECHECK_PID=$(cat "$PID_FILE" 2>/dev/null)
-    if [ -n "$RECHECK_PID" ] && is_producer_alive "$RECHECK_PID" 'inbox-watcher\.sh' "$SID" \
-      && is_producer_alive "$RECHECK_PID" 'inbox-watcher\.sh' "$PROJ"; then
+    if [ -n "$RECHECK_PID" ] && is_producer_alive "$RECHECK_PID" 'inbox-watcher\.sh' "$SID" "$PROJ"; then
       exit 0
     fi
     if [ "$HOST_VIEW" = --host-view ] && _producer_running 'inbox-watcher\.sh' "$SID" "$PROJ"; then
@@ -302,7 +344,7 @@ ensure_watcher_alive() {
     # does not take the watcher along; nohup alone where setsid is missing.
     local DETACH=(nohup)
     command -v setsid >/dev/null 2>&1 && DETACH=(setsid nohup)
-    BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}" "${DETACH[@]}" \
+    BRIDGE_DIR="$BRIDGE_DIR" "${DETACH[@]}" \
       bash "$WATCHER" "$SID" "$PROJ" </dev/null >/dev/null 2>&1 201>&- &
     NEW_PID=$!
     disown "$NEW_PID" 2>/dev/null || true

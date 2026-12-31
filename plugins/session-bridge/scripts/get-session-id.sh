@@ -10,7 +10,8 @@
 # Outputs: session ID to stdout, or exits 1 if not found.
 set -euo pipefail
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 CURRENT_DIR="${PROJECT_DIR:-$(pwd)}"
 
 # Fast path: .claude/bridge-session in current directory

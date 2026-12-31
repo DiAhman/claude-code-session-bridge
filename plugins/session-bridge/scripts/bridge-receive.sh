@@ -9,7 +9,8 @@ SESSION_ID="${1:?Usage: bridge-receive.sh <session-id> <message-id> [timeout]}"
 ORIG_MSG_ID="${2:?Usage: bridge-receive.sh <session-id> <message-id> [timeout]}"
 TIMEOUT="${3:-60}"
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 
 # Resolve inbox: project-scoped first, legacy fallback
 INBOX=""

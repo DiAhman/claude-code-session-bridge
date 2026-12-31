@@ -4,7 +4,8 @@
 # N is days. Defaults are generous (7+) to favor persistence. Without flags, prints help.
 set -euo pipefail
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 
 DELIVERED_DAYS=""
 OUTBOX_DAYS=""

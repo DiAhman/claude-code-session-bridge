@@ -8,7 +8,8 @@ set -euo pipefail
 SESSION_ID="${1:?Usage: inbox-watcher.sh <session-id> <project-id>}"
 PROJECT_ID="${2:?Usage: inbox-watcher.sh <session-id> <project-id>}"
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 INBOX="$BRIDGE_DIR/projects/$PROJECT_ID/sessions/$SESSION_ID/inbox"
 
 if [ ! -d "$INBOX" ]; then

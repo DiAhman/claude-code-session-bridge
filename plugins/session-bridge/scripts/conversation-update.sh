@@ -11,7 +11,8 @@ CONV_ID="${2:?Missing conversation-id}"
 NEW_STATUS="${3:?Missing new-status}"
 shift 3
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 CONV_FILE="$BRIDGE_DIR/projects/$PROJECT_ID/conversations/$CONV_ID.json"
 
 if [ ! -f "$CONV_FILE" ]; then

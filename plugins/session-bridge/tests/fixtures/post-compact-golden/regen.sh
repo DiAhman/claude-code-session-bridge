@@ -7,6 +7,13 @@
 # --drain and --summary-only output, and an empty --drain sends that line alone
 # instead of bare continue. codex also adds its "Standby (codex):" line right
 # after the "Bridge scripts:" line. unset and claude-code stay as at the base.
+# Deliberate delta on every host, claude-code included (v0.4.0 I2): the
+# "To respond:" line adds " --conversation <id>" only when the message has a
+# conversation id; before, a null-conversation message (ping, routing-query,
+# session-ended, recipient-stale) got a bare trailing "--conversation ". The
+# fixture message is a query in conversation conv-fixed01, so no fixture
+# changes and nothing needs re-applying here. A null-conversation fixture
+# would need its "--conversation " suffix stripped after regeneration.
 # Usage: bash tests/fixtures/post-compact-golden/regen.sh [<rev>]
 set -euo pipefail
 REV="${1:-8c7ce58}"

@@ -14,7 +14,8 @@ source "$SCRIPT_DIR/lib/host.sh"
 PROJECT_NAME="${1:?Usage: project-join.sh <project-name> [--role <role>] [--specialty \"<desc>\"] [--name \"<name>\"]}"
 shift
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 PROJECT_DIR="${PROJECT_DIR:-$(pwd)}"
 PROJECT_PATH="$BRIDGE_DIR/projects/$PROJECT_NAME"
 

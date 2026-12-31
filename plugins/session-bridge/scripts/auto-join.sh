@@ -39,7 +39,8 @@ if [ -z "$PROJECT_NAME" ]; then
   exit 0
 fi
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 
 # Verify project still exists
 if [ ! -d "$BRIDGE_DIR/projects/$PROJECT_NAME" ]; then

@@ -17,15 +17,17 @@ JOIN="$PLUGIN_DIR/scripts/project-join.sh"
 # every HEARTBEAT_INTERVAL, which breaks the "nothing written" snapshots and can
 # make the final rm -rf fail. SIGKILL so the daemon's EXIT trap does not run.
 # Matched by command line: the daemon may not have written its pid file yet.
+# An empty <dir> kills nothing: the pattern would match every live daemon.
 kill_watchers() {
   local dir="$1"
+  [ -n "$dir" ] || return 0
   pkill -KILL -f -- "heartbeat-daemon\.sh $dir/" 2>/dev/null || true
   for pidfile in "$dir"/projects/*/sessions/*/watcher.pid "$dir"/*/bridge/projects/*/sessions/*/watcher.pid; do
     [ -f "$pidfile" ] || continue
-    local pid
-    pid=$(cat "$pidfile" 2>/dev/null || true)
-    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+    kill_pidfile_if_ours "$pidfile" "$dir"
+    rm -f "$pidfile"
   done
+  return 0
 }
 
 TEST_TMPDIR=$(mktemp -d)
@@ -243,6 +245,35 @@ for H in codex devin - claude-code; do
         ;;
     esac
   done
+done
+
+# --- A ping has no conversation: its To-respond line must not end in a bare
+# --conversation, and the command it shows must parse and run. ---
+for H in - claude-code codex devin; do
+  HN="$H"; [ "$H" = "-" ] && HN=unset
+  echo ""
+  echo "Test: ${HN}_ping_to_respond_line_complete"
+  IFS='|' read -r BRIDGE PROJ_A PROJ_B SID_A SID_B <<< "$(setup_fixture "ping-$HN")"
+  HOSTENV=(env -u BRIDGE_HOST)
+  [ "$H" != "-" ] && HOSTENV=(env BRIDGE_HOST="$H")
+  PING_ID=$(BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_A" bash "$SEND_MSG" "$SID_B" ping "are you there")
+  OUT=$("${HOSTENV[@]}" BRIDGE_DIR="$BRIDGE" PROJECT_DIR="$PROJ_B" BRIDGE_SESSION_ID="$SID_B" bash "$CHECK_INBOX")
+  LINE=$(context_of "$OUT" | grep '^To respond: ' || true)
+  CMD="${LINE#To respond: }"
+  assert_contains "$HN ping: To respond line present" "--reply-to $PING_ID" "$LINE"
+  assert_eq "$HN ping: no --conversation" "0" "$(grep -c -- '--conversation' <<<"$LINE" || true)"
+  assert_eq "$HN ping: line does not end in a flag" "no" "$([[ "$CMD" =~ (^|[[:space:]])--[a-z-]+[[:space:]]*$ ]] && echo yes || echo no)"
+  assert_eq "$HN ping: command parses" "0" "$(bash -n -c "$CMD" 2>/dev/null && echo 0 || echo 1)"
+  # Run it, with a conversation open between the two so a response is allowed
+  # (send-message.sh attaches to it; without one a project-scoped response is
+  # refused by the conversation protocol, not by argument parsing).
+  BRIDGE_DIR="$BRIDGE" BRIDGE_SESSION_ID="$SID_B" bash "$SEND_MSG" "$SID_A" query "open a thread" > /dev/null
+  RC=0
+  RUN_ERR=$(BRIDGE_DIR="$BRIDGE" bash -c "$CMD" 2>&1 >/dev/null) || RC=$?
+  assert_eq "$HN ping: shown command exits 0" "0" "$RC"
+  [ "$RC" = 0 ] || echo "    stderr: $RUN_ERR"
+  REPLY=$(ls "$BRIDGE/projects/ping-$HN/sessions/$SID_A/inbox/"*.json 2>/dev/null | xargs -r grep -l '"type": *"response"' | head -1 || true)
+  assert_eq "$HN ping: reply landed, inReplyTo the ping" "$PING_ID" "$(jq -r '.inReplyTo // ""' "${REPLY:-/dev/null}" 2>/dev/null || true)"
 done
 
 echo ""

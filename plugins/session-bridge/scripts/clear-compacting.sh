@@ -13,7 +13,6 @@ _clear_compacting_main() {
   local SID="${BRIDGE_SESSION_ID:-$(cat "${PROJECT_DIR:-.}/.claude/bridge-session" 2>/dev/null || echo "")}"
   [ -n "$SID" ] || return 0
 
-  local BRIDGE_DIR_LOCAL="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
   local SCRIPT_DIR_LOCAL
   SCRIPT_DIR_LOCAL="$(cd "$(dirname "$0")" && pwd)"
 
@@ -21,6 +20,8 @@ _clear_compacting_main() {
   source "$SCRIPT_DIR_LOCAL/lib/path-resolve.sh" 2>/dev/null || return 0
   # shellcheck source=lib/stale-check.sh
   source "$SCRIPT_DIR_LOCAL/lib/stale-check.sh" 2>/dev/null || return 0
+  # Defaulted and normalised by lib/bridge-dir.sh (sourced by both libs).
+  local BRIDGE_DIR_LOCAL="$BRIDGE_DIR"
 
   local SDIR
   SDIR=$(BRIDGE_DIR="$BRIDGE_DIR_LOCAL" resolve_session_dir "$SID")

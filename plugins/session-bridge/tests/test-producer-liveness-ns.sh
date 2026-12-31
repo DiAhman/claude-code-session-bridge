@@ -120,11 +120,27 @@ spawn_decoy() {
   sleep 0.2
 }
 alive() { kill -0 "$1" 2>/dev/null && echo yes || echo no; }
+# spawn_as <argv0> <args...> — a decoy-script process whose exact argv is
+# <argv0> <args...>, the shape a real producer has. Sets DECOY. Matching is on
+# exact argv, so "this session's own" processes must look like real launches:
+# bash <…>/heartbeat-daemon.sh <dir>, bash <…>/inbox-watcher.sh <sid> <proj>,
+# timeout <n> fswatch --one-event <inbox>.
+mkdir -p "$TEST_TMPDIR/fake"
+cp "$DECOY_SCRIPT" "$TEST_TMPDIR/fake/heartbeat-daemon.sh"
+cp "$DECOY_SCRIPT" "$TEST_TMPDIR/fake/inbox-watcher.sh"
+spawn_as() {
+  local A0="$1"; shift
+  ( exec -a "$A0" "$@" ) </dev/null >/dev/null 2>&1 &
+  DECOY=$!
+  SPAWNED_PIDS+=("$DECOY")
+  sleep 0.2
+}
 
 echo ""
 echo "Test 6: close-session and remove-session only kill this session's processes"
 for SCRIPT in close remove; do
-  # Unrelated processes that merely mention the script names.
+  # Unrelated processes that merely mention the script names (a different
+  # script, `bash decoy.sh heartbeat-daemon.sh <dir>`, is never a match).
   SID="${SCRIPT}-x"
   S=$(setup_project_session "$BRIDGE_DIR" "proj-$SCRIPT" "$SID")
   spawn_decoy heartbeat-daemon.sh "$S-other"; D_HB=$DECOY
@@ -148,9 +164,9 @@ for SCRIPT in close remove; do
   # This session's own processes.
   SID="${SCRIPT}-y"
   S=$(setup_project_session "$BRIDGE_DIR" "proj-$SCRIPT" "$SID")
-  spawn_decoy heartbeat-daemon.sh "$S"; D_HB=$DECOY
-  spawn_decoy inbox-watcher.sh "$SID" "proj-$SCRIPT"; D_W=$DECOY
-  spawn_decoy fswatch --one-event "$S/inbox"; D_L=$DECOY
+  spawn_as bash bash "$TEST_TMPDIR/fake/heartbeat-daemon.sh" "$S"; D_HB=$DECOY
+  spawn_as bash bash "$TEST_TMPDIR/fake/inbox-watcher.sh" "$SID" "proj-$SCRIPT"; D_W=$DECOY
+  spawn_as timeout bash "$DECOY_SCRIPT" fswatch --one-event "$S/inbox"; D_L=$DECOY
   printf '%s' "$D_HB" > "$S/heartbeat-daemon.pid"
   printf '%s' "$D_W" > "$S/watcher.pid"
   printf '%s' "$D_L" > "$S/bridge-listen-child.pid"

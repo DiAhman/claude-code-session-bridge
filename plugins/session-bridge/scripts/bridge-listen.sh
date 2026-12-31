@@ -7,7 +7,8 @@
 # Exits 0 with message content on success, exits 1 on timeout.
 set -euo pipefail
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/stale-check.sh
 source "$SCRIPT_DIR/lib/stale-check.sh"
@@ -185,12 +186,10 @@ _log_rotate
 _log "START session=$SESSION_ID timeout=$TIMEOUT watcher=$( command -v inotifywait >/dev/null 2>&1 && echo inotifywait || (command -v fswatch >/dev/null 2>&1 && echo fswatch || echo poll) )"
 
 # Kill any orphaned inotifywait/fswatch watching THIS inbox
-# (catches reparented-to-init orphans from previous sessions)
-for ORPHAN_PID in $(pgrep -f "inotifywait.*$INBOX" 2>/dev/null || true); do
-  [ "$ORPHAN_PID" = "$$" ] && continue
-  kill "$ORPHAN_PID" 2>/dev/null || true
-done
-for ORPHAN_PID in $(pgrep -f "fswatch.*$INBOX" 2>/dev/null || true); do
+# (catches reparented-to-init orphans from previous sessions). Exact argv: the
+# program is inotifywait (or fswatch under timeout) and the inbox is one whole
+# argument, so a grep or pgrep naming the inbox is never signalled.
+for ORPHAN_PID in $(producer_pids '(inotifywait|fswatch)' "$INBOX"); do
   [ "$ORPHAN_PID" = "$$" ] && continue
   kill "$ORPHAN_PID" 2>/dev/null || true
 done

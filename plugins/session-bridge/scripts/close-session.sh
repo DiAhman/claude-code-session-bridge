@@ -6,7 +6,8 @@
 # remove bridge-session pointer — those persist for resume-session.sh.
 set -euo pipefail
 
-BRIDGE_DIR="${BRIDGE_DIR:-$HOME/.claude/session-bridge}"
+# shellcheck source=lib/bridge-dir.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bridge-dir.sh"
 PROJECT_DIR="${PROJECT_DIR:-$(pwd)}"
 BRIDGE_SESSION_FILE="$PROJECT_DIR/.claude/bridge-session"
 
@@ -60,8 +61,9 @@ if [ -f "$HB_PID_FILE" ]; then
   fi
 fi
 
-# Step 2b: any other heartbeat-daemon for this session dir (anchored on it as
-# a literal argument). A duplicate left by a spawn race has no pid file.
+# Step 2b: any other heartbeat-daemon for this session dir. A duplicate left by
+# a spawn race has no pid file. Matched on its exact argv (bash <…>/heartbeat-
+# daemon.sh <session-dir>), so a grep or pgrep naming the dir is never signalled.
 for HB_DUP in $(producer_pids 'heartbeat-daemon\.sh' "$SESSION_DIR"); do
   kill "$HB_DUP" 2>/dev/null || true
 done
@@ -70,7 +72,9 @@ done
 WATCHER_PID_FILE="$SESSION_DIR/watcher.pid"
 if [ -f "$WATCHER_PID_FILE" ]; then
   W_PID=$(cat "$WATCHER_PID_FILE" 2>/dev/null || echo "")
-  if is_producer_alive "$W_PID" 'inbox-watcher\.sh' "$SESSION_ID"; then
+  # Its argv is exactly <sid> <project-id>; the project is the session dir's grandparent.
+  W_PROJ=$(basename "$(dirname "$(dirname "$SESSION_DIR")")")
+  if is_producer_alive "$W_PID" 'inbox-watcher\.sh' "$SESSION_ID" "$W_PROJ"; then
     kill "$W_PID" 2>/dev/null || true
   fi
 fi
@@ -82,7 +86,7 @@ fi
 LISTENER_PID_FILE="$SESSION_DIR/bridge-listen-child.pid"
 if [ -f "$LISTENER_PID_FILE" ]; then
   L_PID=$(cat "$LISTENER_PID_FILE" 2>/dev/null || echo "")
-  # fswatch runs under `timeout`, so its name is mid-cmdline; both carry the inbox path.
+  # inotifywait, or fswatch under `timeout`; either has the inbox as one whole argument.
   if is_producer_alive "$L_PID" '(inotifywait|fswatch)' "$SESSION_DIR/inbox"; then
     kill "$L_PID" 2>/dev/null || true
   fi
