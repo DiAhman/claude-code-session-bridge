@@ -10,5 +10,5 @@ Active conversations:
 
 To send messages, use Bash: bash "@SCRIPTS@/send-message.sh" <peer-id> <type> "<content>" [in-reply-to]
 Bridge scripts: "@SCRIPTS@"
-Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash "@SCRIPTS@/bridge-listen.sh" <session-id> 600; after handling a message or a timeout, run it again.
+Standby (codex): run bash "@SCRIPTS@/bridge-listen.sh" <session-id> 280 in the FOREGROUND. If the shell tool returns a running session or process id instead of an exit code, the listener is still running: do not end your turn; immediately wait on that same session with a long yield (e.g. write_stdin with empty input and yield_time_ms 300000, or wait on a yielded exec cell) and repeat until it exits. Never end the turn while the listener runs. When it exits, handle the message (or the timeout), then run it again.
 === END BRIDGE ===

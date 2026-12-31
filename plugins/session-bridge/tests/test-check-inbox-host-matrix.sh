@@ -144,8 +144,22 @@ context_of() {
 
 # standby_line <scripts-dir> — the codex-only standby instruction, verbatim.
 standby_line() {
-  printf 'Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash "%s/bridge-listen.sh" <session-id> 600; after handling a message or a timeout, run it again.' "$1"
+  printf 'Standby (codex): run bash "%s/bridge-listen.sh" <session-id> 280 in the FOREGROUND. If the shell tool returns a running session or process id instead of an exit code, the listener is still running: do not end your turn; immediately wait on that same session with a long yield (e.g. write_stdin with empty input and yield_time_ms 300000, or wait on a yielded exec cell) and repeat until it exits. Never end the turn while the listener runs. When it exits, handle the message (or the timeout), then run it again.' "$1"
 }
+
+# The standby line's contract (v0.4.1): Codex returns a session id when a
+# command outlives exec_command's yield (250-30000 ms), and an empty write_stdin
+# poll waits at most 300000 ms. The model must keep waiting, not end its turn,
+# and one 300 s wait must outlast the listener timeout even after a 250 ms
+# first yield.
+SB=$(standby_line /x)
+assert_contains "standby: names write_stdin" "write_stdin" "$SB"
+assert_contains "standby: names yield_time_ms" "yield_time_ms" "$SB"
+assert_contains "standby: never end the turn" "Never end the turn while the listener runs" "$SB"
+assert_contains "standby: running session id case" "returns a running session or process id" "$SB"
+SB_TIMEOUT=$(sed -n 's|.*bridge-listen.sh" <session-id> \([0-9]*\) .*|\1|p' <<<"$SB")
+assert_eq "standby: one 300 s wait covers the timeout" "yes" \
+  "$([ -n "$SB_TIMEOUT" ] && [ $((SB_TIMEOUT * 1000)) -lt 300000 ] && echo yes || echo no)"
 
 # check_scripts_line <label> <host|-> <text>
 check_scripts_line() {

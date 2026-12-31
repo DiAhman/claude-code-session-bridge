@@ -25,8 +25,12 @@ source "$SCRIPT_DIR/lib/stale-check.sh"
 SCRIPT_PATH_LINE=""
 # Codex also gets its standby launch: its TUI does not wake the model when a
 # background terminal exits, so a backgrounded listener would deliver unseen.
+# exec_command yields after at most 30 s and hands back a session id while the
+# command runs; the model must keep polling that session (an empty write_stdin
+# waits up to 300 s) rather than end its turn. A 280 s listener timeout fits
+# inside one such wait (v0.4.1).
 case "$(bridge_host)" in
-  codex) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"${NL}Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash \"${SCRIPT_DIR}/bridge-listen.sh\" <session-id> 600; after handling a message or a timeout, run it again." ;;
+  codex) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"${NL}Standby (codex): run bash \"${SCRIPT_DIR}/bridge-listen.sh\" <session-id> 280 in the FOREGROUND. If the shell tool returns a running session or process id instead of an exit code, the listener is still running: do not end your turn; immediately wait on that same session with a long yield (e.g. write_stdin with empty input and yield_time_ms 300000, or wait on a yielded exec cell) and repeat until it exits. Never end the turn while the listener runs. When it exits, handle the message (or the timeout), then run it again." ;;
   devin) SCRIPT_PATH_LINE="${NL}Bridge scripts: \"${SCRIPT_DIR}\"" ;;
 esac
 

@@ -86,7 +86,7 @@ Do your assigned task. While working, the `PostToolUse` hook fires `check-inbox.
 
 After finishing all work and sending results, **always** enter standby. Never sit idle at the prompt.
 
-If the injected context has a `Standby (<host>):` line, follow it instead of the background launch.
+If the injected context has a `Standby (<host>):` line, follow it instead of the background launch. On Codex that means a foreground listener you keep waiting on: do not emit `→ standby` and end your turn while it is still running.
 
 ```bash
 # IMPORTANT: call this with run_in_background: true on the Bash tool
@@ -156,6 +156,7 @@ If your role is `orchestrator`, expect frequent listener relaunches. You are the
   ```
   No `rm`, no `killall`, no `kill` before this. The script handles its own exclusion via flock.
 - **Always use `run_in_background: true`** on the Bash tool when calling `bridge-listen.sh`. This guarantees immediate backgrounding so the turn ends and zero tokens are consumed. Do NOT run it in the foreground — foreground listeners keep the turn open and burn tokens.
+- **On Codex, follow the injected `Standby (codex):` line instead of the `run_in_background` and timeout rules here.** The Codex TUI does not wake you when a background command finishes. Run the listener in the foreground with the timeout that line gives. If the shell tool returns a session id while the listener is still running, keep waiting on that same session (`write_stdin` with empty input and a long `yield_time_ms`, or `wait` on a yielded exec cell) until it exits. Never end your turn while it runs.
 - **Use timeout 0 (infinite).** The listener uses `inotifywait` which blocks at zero CPU until a message arrives. No polling, no cycling, no token cost while idle.
 - **Do NOT use short timeouts (e.g., 90s, 120s).** Short timeouts cause constant exit-restart cycling that burns tokens for nothing.
 - **After processing a message, start a new background listener.** The old one exited when it delivered the message. Use `run_in_background: true` again.

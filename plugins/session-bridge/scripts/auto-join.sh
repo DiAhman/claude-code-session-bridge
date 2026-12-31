@@ -49,9 +49,21 @@ if [ ! -d "$BRIDGE_DIR/projects/$PROJECT_NAME" ]; then
   exit 0
 fi
 
+# Codex/Devin: the hook's stdin names the host thread (session_id).
+# resume-session.sh binds the session to it when it has no live owner, so
+# another thread's SessionEnd in this cwd cannot close it (lib/host-session.sh).
+# Claude Code never reads stdin here.
+# shellcheck source=lib/host-session.sh
+source "$SCRIPT_DIR/lib/host-session.sh"
+HOOK_SESSION_ID=""
+if host_session_tracked; then
+  HOOK_SESSION_ID=$(hook_payload_field "$(read_hook_payload)" session_id)
+fi
+
 # Rejoin — project-join.sh reads role/specialty/name from bridge-role automatically
 JOIN_ERR_FILE=$(mktemp /tmp/bridge-join-err.XXXXXX 2>/dev/null || echo "/tmp/bridge-join-err.$$")
-SESSION_ID=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_DIR" bash "$SCRIPT_DIR/resume-session.sh" 2>"$JOIN_ERR_FILE") || {
+SESSION_ID=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_DIR" BRIDGE_HOOK_SESSION_ID="$HOOK_SESSION_ID" \
+  bash "$SCRIPT_DIR/resume-session.sh" </dev/null 2>"$JOIN_ERR_FILE") || {
   DETAIL=$(head -12 "$JOIN_ERR_FILE" 2>/dev/null || echo "unknown error")
   rm -f "$JOIN_ERR_FILE" 2>/dev/null
   ERRMSG="=== BRIDGE RESUME FAILED ===${N}Could not resume session in project '${PROJECT_NAME}'.${N}Detail: ${DETAIL}${N}Run: /bridge project join ${PROJECT_NAME}${N}=== END BRIDGE ==="

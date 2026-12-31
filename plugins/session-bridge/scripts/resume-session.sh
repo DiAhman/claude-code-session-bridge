@@ -59,21 +59,40 @@ SAVED_ROLE=$(jq -r '.role // ""' "$BRIDGE_ROLE_FILE")
 SAVED_SPEC=$(jq -r '.specialty // ""' "$BRIDGE_ROLE_FILE")
 SAVED_NAME=$(jq -r '.name // ""' "$BRIDGE_ROLE_FILE")
 
+# shellcheck source=lib/stale-check.sh
+source "$SCRIPT_DIR/lib/stale-check.sh"
+
+# Host thread binding (Codex/Devin, lib/host-session.sh). auto-join.sh passes
+# the SessionStart hook's session_id; decide before the status flips to active.
+HOST_SESSION_BIND=""
+if [ -n "${BRIDGE_HOOK_SESSION_ID:-}" ]; then
+  # shellcheck source=lib/host-session.sh
+  source "$SCRIPT_DIR/lib/host-session.sh"
+  _bind_log() {
+    echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] ($$ resume-session) $*" >> "$SESSION_DIR/bridge-listen.log" 2>/dev/null || true
+  }
+  if BIND_REASON=$(host_session_bind_reason "$MANIFEST" "$SESSION_DIR" "$BRIDGE_HOOK_SESSION_ID"); then
+    HOST_SESSION_BIND="$BRIDGE_HOOK_SESSION_ID"
+    [ "$BIND_REASON" = owner ] || _bind_log "BIND host session $BRIDGE_HOOK_SESSION_ID ($BIND_REASON)"
+  else
+    _bind_log "KEEP host session owner=$(jq -r '.hostSessionId' "$MANIFEST") incoming=$BRIDGE_HOOK_SESSION_ID"
+  fi
+fi
+
 NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 TMP=$(mktemp "$SESSION_DIR/manifest.XXXXXX")
 jq --arg hb "$NOW" \
+   --arg hsid "$HOST_SESSION_BIND" \
    --arg status "active" \
    --arg role "$SAVED_ROLE" \
    --arg spec "$SAVED_SPEC" \
    --arg name "$SAVED_NAME" \
    --arg host "$(bridge_host_recorded)" \
-   '.lastHeartbeat = $hb | .status = $status | .lifecycle = "normal" | .role = (if $role == "" then .role else $role end) | .specialty = (if $spec == "" then .specialty else $spec end) | .projectName = (if $name == "" then .projectName else $name end) | if $host == "unknown" then . else .host = $host end' \
+   '.lastHeartbeat = $hb | .status = $status | .lifecycle = "normal" | .role = (if $role == "" then .role else $role end) | .specialty = (if $spec == "" then .specialty else $spec end) | .projectName = (if $name == "" then .projectName else $name end) | if $host == "unknown" then . else .host = $host end | if $hsid == "" then . else .hostSessionId = $hsid end' \
    "$MANIFEST" > "$TMP" && mv "$TMP" "$MANIFEST" || { rm -f "$TMP"; exit 1; }
 
 # Restart inbox-watcher if dead (lib/stale-check.sh: anchored liveness check,
 # flock, detached relaunch, watcher.pid). Shared with check-inbox.sh's self-heal.
-# shellcheck source=lib/stale-check.sh
-source "$SCRIPT_DIR/lib/stale-check.sh"
 ensure_watcher_alive "$SESSION_DIR" "$SESSION_ID" "$PROJECT_NAME" || true
 
 # Restart heartbeat-daemon if dead. Same lock as check-inbox.sh's self-heal:

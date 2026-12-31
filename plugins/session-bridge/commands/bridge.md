@@ -172,6 +172,7 @@ The loop:
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/bridge-listen.sh" "$MY_SESSION" 0
    ```
    After launching the background listener, emit the single-line visibility marker `→ standby` and **end your turn**. Do NOT call any more tools or keep the turn open. You will be automatically notified when the listener completes.
+   **On Codex, follow the injected `Standby (codex):` line instead of this step:** run the listener in the foreground and keep waiting on its session until it exits. Codex does not notify you when a background command completes, so do not end your turn while the listener runs.
 3. When the background listener completes, **parse the first line** of its output to decide what to do:
    - `BRIDGE_STATUS=delivered` — a message arrived. Remaining lines before `---` are metadata (MESSAGE_ID, FROM_ID, TO_ID, FROM_PROJECT, TYPE, IN_REPLY_TO, CONV_ID); lines after `---` are the content. Proceed to step 4.
    - `BRIDGE_STATUS=already_running` — your previous listener is still alive. Do **nothing**, do **not** relaunch, do **not** emit any visibility line. End the turn silently.
@@ -254,6 +255,7 @@ The loop:
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/bridge-listen.sh" "$MY_SESSION" 0
   ```
 - **Always use `run_in_background: true`** on the Bash tool when calling `bridge-listen.sh`. This guarantees immediate backgrounding so the turn ends and zero tokens are consumed. Do NOT run it in the foreground — foreground listeners keep the turn open and burn tokens even while idle.
+- **On Codex, follow the injected `Standby (codex):` line instead of the `run_in_background` and timeout rules here.** The Codex TUI does not wake you when a background command finishes. Run the listener in the foreground with the timeout that line gives. If the shell tool returns a session id while the listener is still running, keep waiting on that same session (`write_stdin` with empty input and a long `yield_time_ms`, or `wait` on a yielded exec cell) until it exits. Never end your turn while it runs.
 - **Use timeout 0 (infinite).** The listener uses `inotifywait` which blocks at zero CPU until a file event occurs — no polling, no cycling, no token cost.
 - **Do NOT use short timeouts (e.g., 90s, 120s).** Short timeouts cause the listener to exit on timeout, which triggers a restart cycle. Each cycle burns tokens for nothing.
 - **After processing a message, start a new background listener.** The previous listener exited when it delivered the message. Use `run_in_background: true` again.

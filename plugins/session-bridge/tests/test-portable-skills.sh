@@ -62,6 +62,13 @@ assert_eq "claude code: no skills/bridge duplicate of /bridge" "no" \
   "$([ -e "$PLUGIN_DIR/skills/bridge" ] && echo yes || echo no)"
 assert_contains "awareness skill: explains the Bridge scripts: line" "Bridge scripts:" \
   "$(cat "$PLUGIN_DIR/skills/bridge-awareness/SKILL.md")"
+# v0.4.1: the run_in_background / timeout 0 rules are Claude Code's; on Codex
+# the skills defer to the injected Standby (codex): line and its wait loop.
+for F in skills/bridge-awareness/SKILL.md commands/bridge.md; do
+  assert_contains "$F: Codex standby exception" "On Codex, follow the injected \`Standby (codex):\` line" \
+    "$(cat "$PLUGIN_DIR/$F")"
+  assert_contains "$F: Codex keeps waiting on the session" "write_stdin" "$(cat "$PLUGIN_DIR/$F")"
+done
 
 echo ""
 echo "Test: build_replaces_its_output_dirs"

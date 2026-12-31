@@ -6,7 +6,8 @@
 # re-applied: codex and devin add a "Bridge scripts:" line before END BRIDGE in
 # --drain and --summary-only output, and an empty --drain sends that line alone
 # instead of bare continue. codex also adds its "Standby (codex):" line right
-# after the "Bridge scripts:" line. unset and claude-code stay as at the base.
+# after the "Bridge scripts:" line (v0.4.1 text: keep polling the running
+# listener session, timeout 280). unset and claude-code stay as at the base.
 # Deliberate delta on every host, claude-code included (v0.4.0 I2): the
 # "To respond:" line adds " --conversation <id>" only when the message has a
 # conversation id; before, a null-conversation message (ping, routing-query,
@@ -33,7 +34,7 @@ for F in "$HERE"/summary-only.codex.out "$HERE"/drain.msg.codex.out "$HERE"/drai
       -e 's|\\n=== END BRIDGE ===|\\nBridge scripts: \\"@SCRIPTS@\\"&|' "$F" > "$TMP/fixture"
   cp "$TMP/fixture" "$F"
 done
-STANDBY='Standby (codex): run bridge-listen.sh in the FOREGROUND (not background) with a timeout, e.g. bash "@SCRIPTS@/bridge-listen.sh" <session-id> 600; after handling a message or a timeout, run it again.'
+STANDBY='Standby (codex): run bash "@SCRIPTS@/bridge-listen.sh" <session-id> 280 in the FOREGROUND. If the shell tool returns a running session or process id instead of an exit code, the listener is still running: do not end your turn; immediately wait on that same session with a long yield (e.g. write_stdin with empty input and yield_time_ms 300000, or wait on a yielded exec cell) and repeat until it exits. Never end the turn while the listener runs. When it exits, handle the message (or the timeout), then run it again.'
 # codex: the standby line goes after the Bridge scripts line (bare text and JSON)
 STANDBY_JSON=$(jq -n --arg s "$STANDBY" '$s' | sed 's/^"//; s/"$//')
 for F in "$HERE"/summary-only.codex.out "$HERE"/drain.msg.codex.out; do

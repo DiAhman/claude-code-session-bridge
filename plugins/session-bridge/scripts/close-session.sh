@@ -45,6 +45,27 @@ fi
 MANIFEST="$SESSION_DIR/manifest.json"
 [ -f "$MANIFEST" ] || exit 0
 
+# Step 0 (Codex/Devin): another host thread in this cwd shares the
+# .claude/bridge-session pointer. Its SessionEnd must not close the session the
+# owning thread is using (lib/host-session.sh). Closes as before when the
+# manifest has no owner, or the hook stdin carries no session_id (a model-run
+# /bridge close, an older host). Claude Code never reads stdin here.
+# shellcheck source=lib/host.sh
+source "$SCRIPT_DIR/lib/host.sh"
+# shellcheck source=lib/host-session.sh
+source "$SCRIPT_DIR/lib/host-session.sh"
+if host_session_tracked; then
+  OWNER=$(jq -r '.hostSessionId // "" | strings' "$MANIFEST" 2>/dev/null || echo "")
+  if [ -n "$OWNER" ]; then
+    CALLER=$(hook_payload_field "$(read_hook_payload)" session_id)
+    if [ -n "$CALLER" ] && [ "$CALLER" != "$OWNER" ]; then
+      echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] ($$ close-session) SKIP close: host session $CALLER is not the owner $OWNER" \
+        >> "$SESSION_DIR/bridge-listen.log" 2>/dev/null || true
+      exit 0
+    fi
+  fi
+fi
+
 # Step 1 (CRITICAL ORDER): flip status to offline BEFORE killing the daemon.
 # This prevents a race where the heartbeat-daemon's EXIT trap sees status=active
 # and falsely marks the session as stale.
