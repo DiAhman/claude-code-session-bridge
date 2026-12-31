@@ -15,6 +15,16 @@
             "async": false
           }
         ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BRIDGE_HOST=claude-code bash \"${CLAUDE_PLUGIN_ROOT}/scripts/clear-compacting.sh\"",
+            "async": false
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [

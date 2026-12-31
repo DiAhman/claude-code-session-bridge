@@ -7,6 +7,8 @@ set -euo pipefail
 # test file that hits the path. test-heartbeat-daemon.sh already overrides
 # per-invocation; test-heartbeat-on-traffic.sh uses 60 deliberately.
 export HEARTBEAT_INTERVAL=1
+# An operator-exported BRIDGE_HOST would change host-dependent behaviour under test.
+unset BRIDGE_HOST
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"

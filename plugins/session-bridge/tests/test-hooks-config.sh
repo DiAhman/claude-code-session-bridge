@@ -66,6 +66,7 @@ handler_table() {
 
 CLAUDE_EXPECTED_TABLE='SessionStart - auto-join.sh
 SessionStart - check-inbox.sh --drain
+SessionStart compact clear-compacting.sh
 UserPromptSubmit - clear-compacting.sh
 UserPromptSubmit - check-inbox.sh
 PostToolUse - check-inbox.sh --rate-limited

@@ -221,4 +221,15 @@ run_hook "$FILE_PROJ" "$CLEAR_COMPACTING" BRIDGE_SESSION_ID="$SID4"
 assert_json_field "env set: env session cleared" "$SDIR4/manifest.json" '.lifecycle' "normal"
 assert_json_field "env set: file session still compacting" "$SDIR3/manifest.json" '.lifecycle' "compacting"
 
+echo ""
+echo "Test 16: Claude Code flow: SessionStart(compact) hook clears the flag without BRIDGE_SESSION_ID"
+run_hook "$FILE_PROJ" "$PRE_COMPACT"
+assert_json_field "claude flow: pre-compact sets compacting" "$SDIR3/manifest.json" '.lifecycle' "compacting"
+CC_CMD=$(jq -r '.hooks.SessionStart[] | select(.matcher == "compact") | .hooks[].command' "$PLUGIN_DIR/hooks/hooks.json")
+RC=0
+OUT=$(cd "$FILE_PROJ" && env -u BRIDGE_SESSION_ID -u BRIDGE_HOST -u PROJECT_DIR -u CLAUDE_ENV_FILE \
+  BRIDGE_DIR="$BRIDGE_DIR" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" bash -c "$CC_CMD" </dev/null 2>&1) || RC=$?
+assert_json_field "claude flow: SessionStart(compact) resets to normal" "$SDIR3/manifest.json" '.lifecycle' "normal"
+assert_eq "claude flow: hook silent, exit 0" "0:" "$RC:$OUT"
+
 print_results
