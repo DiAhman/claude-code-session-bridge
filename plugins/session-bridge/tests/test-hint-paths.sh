@@ -32,12 +32,12 @@ mkdir -p "$TEST_TMPDIR/project-a" "$TEST_TMPDIR/project-b"
 
 assert_hint() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     echo "  PASS: $desc"; PASS=$((PASS + 1))
   else
     echo "  FAIL: $desc (looking for '$needle')"; FAIL=$((FAIL + 1))
   fi
-  if printf '%s' "$haystack" | grep -qF "CLAUDE_PLUGIN_ROOT"; then
+  if grep -qF "CLAUDE_PLUGIN_ROOT" <<<"$haystack"; then
     echo "  FAIL: $desc — literal CLAUDE_PLUGIN_ROOT present"; FAIL=$((FAIL + 1))
   else
     echo "  PASS: $desc — no literal CLAUDE_PLUGIN_ROOT"; PASS=$((PASS + 1))

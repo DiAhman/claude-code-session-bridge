@@ -17,18 +17,25 @@ PASS_TOTAL=0
 FAIL_TOTAL=0
 FAILED_TESTS=()
 
-for t in tests/test-*.sh; do
+# BRIDGE_TEST_DIR lets test-runner-hygiene.sh point the runner at fake test files.
+for t in "${BRIDGE_TEST_DIR:-tests}"/test-*.sh; do
   [ "$(basename "$t")" = "test-helpers.sh" ] && continue
 
-  OUTPUT=$(bash "$t" 2>&1)
-  PASS=$(echo "$OUTPUT" | grep -oE '[0-9]+ passed' | grep -oE '[0-9]+' || echo 0)
-  FAIL=$(echo "$OUTPUT" | grep -oE '[0-9]+ failed' | grep -oE '[0-9]+' || echo 0)
+  # A failing file must not abort the runner before it is reported.
+  OUTPUT=$(bash "$t" 2>&1) && RC=0 || RC=$?
+  PASS=$(grep -oE '[0-9]+ passed' <<<"$OUTPUT" | tail -1 | grep -oE '[0-9]+') || PASS=0
+  FAIL=$(grep -oE '[0-9]+ failed' <<<"$OUTPUT" | tail -1 | grep -oE '[0-9]+') || FAIL=0
   PASS_TOTAL=$((PASS_TOTAL + PASS))
   FAIL_TOTAL=$((FAIL_TOTAL + FAIL))
 
   if [ "$FAIL" -gt 0 ]; then
     echo "✘ $(basename "$t") — $PASS passed, $FAIL failed"
-    echo "$OUTPUT" | grep "  FAIL:" | sed 's/^/    /'
+    grep "  FAIL:" <<<"$OUTPUT" | sed 's/^/    /' || true
+    FAILED_TESTS+=("$(basename "$t")")
+  elif [ "$RC" -ne 0 ]; then
+    echo "✘ $(basename "$t") — exited $RC (no FAIL lines)"
+    tail -n 20 <<<"$OUTPUT" | sed 's/^/    /'
+    FAIL_TOTAL=$((FAIL_TOTAL + 1))
     FAILED_TESTS+=("$(basename "$t")")
   else
     echo "✔ $(basename "$t") — $PASS passed"

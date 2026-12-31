@@ -104,7 +104,7 @@ fi
 echo ""
 echo "Test 9: Message has valid ISO 8601 timestamp"
 TS=$(jq -r '.timestamp' "$INBOX_FILE")
-if echo "$TS" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+if grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' <<<"$TS"; then
   echo "  PASS: timestamp is ISO 8601"; PASS=$((PASS + 1))
 else
   echo "  FAIL: invalid timestamp format: $TS"; FAIL=$((FAIL + 1))
@@ -297,7 +297,7 @@ echo ""
 echo "Test AR-2: stdout contains only the message id on auto-attach"
 AR_STDOUT=$(BRIDGE_DIR="$AR_BRIDGE" BRIDGE_SESSION_ID="$AR_TARGET" \
   bash "$SEND_MSG" "$AR_SENDER" task-update "progress note" 2>/dev/null)
-if echo "$AR_STDOUT" | grep -qE '^msg-[a-z0-9]{12}$'; then
+if grep -qE '^msg-[a-z0-9]{12}$' <<<"$AR_STDOUT"; then
   echo "  PASS: stdout is bare msg-id ($AR_STDOUT)"; PASS=$((PASS + 1))
 else
   echo "  FAIL: stdout polluted: '$AR_STDOUT'"; FAIL=$((FAIL + 1))

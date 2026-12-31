@@ -129,7 +129,7 @@ echo ""
 echo "Test 9: send-message.sh suppresses warning within 60s window"
 STDERR2=$(BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="$SENDER_ID" bash "$SEND_MSG" \
   "$TARGET_ID" ping "hello again" 2>&1 >/dev/null)
-if echo "$STDERR2" | grep -q "compacting"; then
+if grep -q "compacting" <<<"$STDERR2"; then
   echo "  FAIL: second send within 60s should not warn (stderr: $STDERR2)"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: second send suppressed"; PASS=$((PASS + 1))
@@ -153,7 +153,7 @@ BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="$TARGET_ID" bash "$CLEAR_COMPACTING"
 rm -f "$SENDER_DIR/.compact-warned-$TARGET_ID"
 STDERR4=$(BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="$SENDER_ID" bash "$SEND_MSG" \
   "$TARGET_ID" ping "normal recipient" 2>&1 >/dev/null)
-if echo "$STDERR4" | grep -q "compacting"; then
+if grep -q "compacting" <<<"$STDERR4"; then
   echo "  FAIL: should not warn for non-compacting recipient (stderr: $STDERR4)"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: no warning for non-compacting recipient"; PASS=$((PASS + 1))
@@ -168,7 +168,7 @@ rm -f "$SENDER_DIR/.compact-warned-$TARGET_ID"
 STDOUT5=$(BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="$SENDER_ID" bash "$SEND_MSG" \
   "$TARGET_ID" session-removed "session removed" 2>"$TEST_TMPDIR/stderr5")
 STDERR5=$(cat "$TEST_TMPDIR/stderr5")
-if echo "$STDERR5" | grep -q "compacting"; then
+if grep -q "compacting" <<<"$STDERR5"; then
   echo "  FAIL: should not warn for session-removed to compacting recipient (stderr: $STDERR5)"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: no warning for session-removed to compacting recipient"; PASS=$((PASS + 1))

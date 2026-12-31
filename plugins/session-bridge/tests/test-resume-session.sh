@@ -101,14 +101,14 @@ echo "Test 5: resume errors loudly when session was removed"
 rm -rf "$BRIDGE_DIR/projects/$PROJECT_NAME/sessions/$ORIGINAL_SID"
 # bridge-session pointer still says ORIGINAL_SID — but the dir is gone
 OUT=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_A" bash "$RESUME" 2>&1 || true)
-if echo "$OUT" | grep -q "no longer exists"; then
+if grep -q "no longer exists" <<<"$OUT"; then
   echo "  PASS: emits loud error"; PASS=$((PASS + 1))
 else
   echo "  FAIL: expected loud error about missing session"; FAIL=$((FAIL + 1))
   echo "    actual: $OUT"
 fi
 # AND should not silently mint a new ID
-if echo "$OUT" | grep -qE '^[a-z0-9]{6}$'; then
+if grep -qE '^[a-z0-9]{6}$' <<<"$OUT"; then
   echo "  FAIL: silently minted new ID (forbidden)"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: did not silently mint new ID"; PASS=$((PASS + 1))

@@ -31,7 +31,8 @@ assert_dir_exists() {
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if echo "$haystack" | grep -q -- "$needle"; then
+  # Here-string, not a pipe: under pipefail an early grep -q exit SIGPIPEs the writer.
+  if grep -q -- "$needle" <<<"$haystack"; then
     echo "  PASS: $desc"; PASS=$((PASS + 1))
   else
     echo "  FAIL: $desc (looking for '$needle')"; FAIL=$((FAIL + 1))

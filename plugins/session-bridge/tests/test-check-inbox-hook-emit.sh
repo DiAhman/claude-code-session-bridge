@@ -117,12 +117,12 @@ assert_contains "summary-only mode: bare text has bridge state header" "CLAUDE B
 #  output.)
 echo ""
 echo "Test: summary_only_output_has_no_json_fields_at_all"
-if echo "$OUTPUT" | grep -q '"continue"'; then
+if grep -q '"continue"' <<<"$OUTPUT"; then
   echo "  FAIL: bare-text output still contains a \"continue\" JSON field"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: bare-text output contains no \"continue\" JSON field"; PASS=$((PASS + 1))
 fi
-if echo "$OUTPUT" | grep -q '"hookSpecificOutput"'; then
+if grep -q '"hookSpecificOutput"' <<<"$OUTPUT"; then
   echo "  FAIL: bare-text output still contains a \"hookSpecificOutput\" JSON field"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: bare-text output contains no \"hookSpecificOutput\" JSON field"; PASS=$((PASS + 1))

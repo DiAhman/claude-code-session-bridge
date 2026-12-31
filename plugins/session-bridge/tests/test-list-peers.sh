@@ -105,7 +105,7 @@ OUTPUT=$(BRIDGE_DIR="$V2_BRIDGE" bash "$LIST_PEERS" --project "peers-proj")
 assert_contains "filtered output shows peers-proj" "peers-proj" "$OUTPUT"
 assert_contains "filtered output shows session A" "$V2_SID_A" "$OUTPUT"
 # Session C is in other-proj, should not appear
-if echo "$OUTPUT" | grep -q "$V2_SID_C"; then
+if grep -q "$V2_SID_C" <<<"$OUTPUT"; then
   echo "  FAIL: other project session leaked through filter"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: other project session correctly filtered out"; PASS=$((PASS + 1))

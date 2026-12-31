@@ -170,7 +170,7 @@ wait
 END_EPOCH=$(date -u +%s)
 FINAL_CONTENT=$(cat "$SESSION_DIR/heartbeat")
 # Valid: matches exact ISO 8601 UTC format, no partial/corrupted write from the race
-if echo "$FINAL_CONTENT" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+if grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' <<<"$FINAL_CONTENT"; then
   echo "  PASS: heartbeat is well-formed after concurrent writes ($FINAL_CONTENT)"; PASS=$((PASS + 1))
 else
   echo "  FAIL: heartbeat is malformed after concurrent writes (got '$FINAL_CONTENT')"; FAIL=$((FAIL + 1))

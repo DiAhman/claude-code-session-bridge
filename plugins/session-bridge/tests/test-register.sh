@@ -55,7 +55,7 @@ assert_eq "bridge-session contains session ID" "$SESSION_ID" "$(cat "$PROJECT_DI
 echo ""
 echo "Test 4: Session ID is 6 lowercase alphanumeric chars"
 assert_eq "session ID length is 6" "6" "${#SESSION_ID}"
-if echo "$SESSION_ID" | grep -qE '^[a-z0-9]{6}$'; then
+if grep -qE '^[a-z0-9]{6}$' <<<"$SESSION_ID"; then
   echo "  PASS: session ID matches [a-z0-9]{6}"; PASS=$((PASS + 1))
 else
   echo "  FAIL: session ID '$SESSION_ID' does not match"; FAIL=$((FAIL + 1))

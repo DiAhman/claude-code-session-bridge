@@ -83,7 +83,7 @@ CONV_FILE="$BRIDGE/projects/default-exclude/conversations/$CONV_ID.json"
 backdate_conv "$CONV_FILE" "$(days_ago_iso 40)"
 OUTPUT=$(BRIDGE_DIR="$BRIDGE" PROJECT_DIR="$PROJ" BRIDGE_SESSION_ID="$SID" bash "$CHECK_INBOX" --summary-only)
 SYSTEM_MSG="$OUTPUT"
-if echo "$SYSTEM_MSG" | grep -q "Old stale thread"; then
+if grep -q "Old stale thread" <<<"$SYSTEM_MSG"; then
   echo "  FAIL: 40-day-old conversation appeared in default-window summary"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: 40-day-old conversation excluded from default-window summary"; PASS=$((PASS + 1))
@@ -110,7 +110,7 @@ backdate_conv "$CONV_FILE" "$(days_ago_iso 40)"
 # Sanity check: default window (30d) excludes a 40-day-old conversation.
 OUTPUT_DEFAULT=$(BRIDGE_DIR="$BRIDGE" PROJECT_DIR="$PROJ" BRIDGE_SESSION_ID="$SID" bash "$CHECK_INBOX" --summary-only)
 SYS_DEFAULT="$OUTPUT_DEFAULT"
-if echo "$SYS_DEFAULT" | grep -q "Forty day old thread"; then
+if grep -q "Forty day old thread" <<<"$SYS_DEFAULT"; then
   echo "  FAIL: sanity check — 40-day-old conversation should be excluded under default 30d window"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: sanity check — 40-day-old conversation excluded under default 30d window"; PASS=$((PASS + 1))
@@ -177,7 +177,7 @@ backdate_conv "$CONV_FILE" "$(days_ago_iso 400)"
 OUTPUT=$(BRIDGE_DIR="$BRIDGE" PROJECT_DIR="$PROJ" BRIDGE_SESSION_ID="$SID" bash "$CHECK_INBOX" --summary-only)
 SYSTEM_MSG="$OUTPUT"
 assert_contains "all-conversations-stale summary: still reports session roster" "$SID" "$SYSTEM_MSG"
-if echo "$SYSTEM_MSG" | grep -q "Only thread, very old"; then
+if grep -q "Only thread, very old" <<<"$SYSTEM_MSG"; then
   echo "  FAIL: stale conversation leaked into summary despite exceeding default window"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: stale conversation correctly absent from summary when fully filtered"; PASS=$((PASS + 1))

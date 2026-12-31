@@ -61,7 +61,7 @@ assert_contains "has MESSAGE_ID" "MESSAGE_ID=" "$OUTPUT"
 assert_contains "has FROM_ID" "FROM_ID=$SESSION_A" "$OUTPUT"
 assert_contains "has TYPE=query" "TYPE=query" "$OUTPUT"
 assert_contains "has message content" "Hello from A" "$OUTPUT"
-if echo "$OUTPUT" | grep -qF -- "---"; then
+if grep -qF -- "---" <<<"$OUTPUT"; then
   echo "  PASS: has separator between metadata and content"; PASS=$((PASS + 1))
 else
   echo "  FAIL: missing separator"; FAIL=$((FAIL + 1))

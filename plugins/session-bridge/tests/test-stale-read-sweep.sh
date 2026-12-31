@@ -158,7 +158,7 @@ setup_project_session "$BRIDGE_DIR" "proj-8" "sess08" >/dev/null
 INBOX8="$BRIDGE_DIR/projects/proj-8/sessions/sess08/inbox"
 write_msg "$INBOX8" "msg-fossil0000i" "peer01" "query" "NEVER-REINJECT-CONTENT" "read"
 OUTPUT=$(BRIDGE_SESSION_ID="sess08" BRIDGE_DIR="$BRIDGE_DIR" bash "$CHECK_INBOX")
-if echo "$OUTPUT" | grep -q "NEVER-REINJECT-CONTENT"; then
+if grep -q "NEVER-REINJECT-CONTENT" <<<"$OUTPUT"; then
   echo "  FAIL: fossil content re-injected into hook output"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: fossil content absent from hook output"; PASS=$((PASS + 1))
@@ -170,7 +170,7 @@ setup_project_session "$BRIDGE_DIR" "proj-8b" "sess08b" >/dev/null
 INBOX8B="$BRIDGE_DIR/projects/proj-8b/sessions/sess08b/inbox"
 write_msg "$INBOX8B" "msg-fossil0000j" "peer01" "query" "NEVER-REINJECT-DRAIN" "read"
 OUTPUT_DRAIN=$(BRIDGE_SESSION_ID="sess08b" BRIDGE_DIR="$BRIDGE_DIR" bash "$CHECK_INBOX" --drain)
-if echo "$OUTPUT_DRAIN" | grep -q "NEVER-REINJECT-DRAIN"; then
+if grep -q "NEVER-REINJECT-DRAIN" <<<"$OUTPUT_DRAIN"; then
   echo "  FAIL: fossil content re-injected via --drain"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: fossil content absent from --drain output"; PASS=$((PASS + 1))

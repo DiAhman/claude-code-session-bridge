@@ -94,7 +94,7 @@ assert_not_empty "lastHeartbeat updated on resume" "$NEW_HEARTBEAT"
 
 # Test 12: Session ID format is 6 alphanumeric characters
 assert_eq "session ID is 6 chars" "6" "${#SESSION_ID}"
-if echo "$SESSION_ID" | grep -qE '^[a-z0-9]{6}$'; then
+if grep -qE '^[a-z0-9]{6}$' <<<"$SESSION_ID"; then
   echo "  PASS: session ID matches [a-z0-9]{6}"; PASS=$((PASS + 1))
 else
   echo "  FAIL: session ID '$SESSION_ID' doesn't match [a-z0-9]{6}"; FAIL=$((FAIL + 1))
@@ -128,7 +128,7 @@ mkdir -p "$PROJECT_ST1/.claude"
 SID_ST1=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_ST1" bash "$JOIN" "test-suite" --role specialist --name "st1")
 # Try to join again — should error
 OUT=$(BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_ST1" bash "$JOIN" "test-suite" 2>&1 || true)
-if echo "$OUT" | grep -qE "already.*member|already.*registered"; then
+if grep -qE "already.*member|already.*registered" <<<"$OUT"; then
   echo "  PASS: rejects re-join with existing bridge-session"; PASS=$((PASS + 1))
 else
   echo "  FAIL: expected 'already a member' error, got: $OUT"; FAIL=$((FAIL + 1))

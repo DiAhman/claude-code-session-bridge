@@ -57,7 +57,7 @@ mkdir -p "$INBOX2/.delivered"
 write_msg "$INBOX2/.delivered" "msg-ccc333333333" "xyz999" "response" "Done — see PR #42" "$NOW_TS"
 OUTPUT=$(BRIDGE_SESSION_ID="abc222" BRIDGE_DIR="$BRIDGE_DIR" bash "$LIST_INBOX" --delivered)
 assert_contains "delivered shows ccc" "msg-ccc333333333" "$OUTPUT"
-if echo "$OUTPUT" | grep -q "msg-aaa111111111"; then
+if grep -q "msg-aaa111111111" <<<"$OUTPUT"; then
   echo "  FAIL: --delivered leaked pending message"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: --delivered excludes pending"; PASS=$((PASS + 1))
@@ -108,7 +108,7 @@ write_msg "$INBOX3" "msg-recent11111" "p1" "query" "fresh" "$RECENT_TS"
 write_msg "$INBOX3" "msg-ancient1111" "p1" "query" "stale" "$OLD_TS"
 OUTPUT=$(BRIDGE_SESSION_ID="def444" BRIDGE_DIR="$BRIDGE_DIR" bash "$LIST_INBOX" --since 1h)
 assert_contains "since=1h keeps recent" "msg-recent11111" "$OUTPUT"
-if echo "$OUTPUT" | grep -q "msg-ancient1111"; then
+if grep -q "msg-ancient1111" <<<"$OUTPUT"; then
   echo "  FAIL: --since 1h leaked 2h-old message"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: --since 1h excludes 2h-old message"; PASS=$((PASS + 1))
@@ -143,7 +143,7 @@ if [ "$CROSS_RC" -ne 0 ]; then
 else
   echo "  FAIL: cross-project should exit nonzero"; FAIL=$((FAIL + 1))
 fi
-if echo "$CROSS_OUT" | grep -q "msg-peerread111"; then
+if grep -q "msg-peerread111" <<<"$CROSS_OUT"; then
   echo "  FAIL: cross-project leaked msg-peerread111"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: cross-project did not leak target inbox content"; PASS=$((PASS + 1))
@@ -190,7 +190,7 @@ write_msg "$INBOX_S" "msg-secrecent11" "p" "ping" "fresh" "$RECENT_TS"
 write_msg "$INBOX_S" "msg-sectooold11" "p" "ping" "stale" "$TOO_OLD_TS"
 OUTPUT=$(BRIDGE_SESSION_ID="sec111" BRIDGE_DIR="$BRIDGE_DIR" bash "$LIST_INBOX" --since 60)
 assert_contains "bare-int --since keeps recent" "msg-secrecent11" "$OUTPUT"
-if echo "$OUTPUT" | grep -q "msg-sectooold11"; then
+if grep -q "msg-sectooold11" <<<"$OUTPUT"; then
   echo "  FAIL: --since 60 leaked 2min-old message"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: --since 60 excludes 2min-old message"; PASS=$((PASS + 1))
@@ -213,7 +213,7 @@ else
 fi
 assert_contains "stderr mentions BRIDGE_SESSION_ID" "BRIDGE_SESSION_ID" "$ERR"
 # Confirm no message content leaked in the failure output
-if echo "$ERR" | grep -q "SECRET"; then
+if grep -q "SECRET" <<<"$ERR"; then
   echo "  FAIL: fail-closed error leaked message content"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: fail-closed error did not leak message content"; PASS=$((PASS + 1))

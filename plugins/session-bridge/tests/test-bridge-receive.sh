@@ -100,7 +100,7 @@ BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_ID="$SESSION_B" bash "$SEND_MSG" "$SESSI
 # Receive only MSG_ID5's response
 OUTPUT=$(BRIDGE_DIR="$BRIDGE_DIR" bash "$RECEIVE" "$SESSION_A" "$MSG_ID5" 5)
 assert_contains "gets correct response" "Answer for 5" "$OUTPUT"
-if echo "$OUTPUT" | grep -q "Answer for 4"; then
+if grep -q "Answer for 4" <<<"$OUTPUT"; then
   echo "  FAIL: got wrong message mixed in"; FAIL=$((FAIL + 1))
 else
   echo "  PASS: only received the correct response"; PASS=$((PASS + 1))

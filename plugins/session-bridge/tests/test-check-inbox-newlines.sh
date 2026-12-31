@@ -23,7 +23,7 @@ BODY='a\nb'  # literal backslash-n, as typed by a sender
 
 assert_line() {
   local desc="$1" line="$2" text="$3"
-  if printf '%s\n' "$text" | grep -qxF -- "$line"; then
+  if grep -qxF -- "$line" <<<"$text"; then
     echo "  PASS: $desc"; PASS=$((PASS + 1))
   else
     echo "  FAIL: $desc (no line '$line')"; FAIL=$((FAIL + 1))
