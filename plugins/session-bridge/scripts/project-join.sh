@@ -7,6 +7,10 @@ set -euo pipefail
 
 command -v jq >/dev/null 2>&1 || { echo "Error: jq is required." >&2; exit 1; }
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/host.sh
+source "$SCRIPT_DIR/lib/host.sh"
+
 PROJECT_NAME="${1:?Usage: project-join.sh <project-name> [--role <role>] [--specialty \"<desc>\"] [--name \"<name>\"]}"
 shift
 
@@ -86,6 +90,7 @@ jq -n \
   --arg role "$ROLE" \
   --arg spec "$SPECIALTY" \
   --arg now "$NOW" \
+  --arg host "$(bridge_host_recorded)" \
   '{
     sessionId: $sid,
     projectId: $pid,
@@ -95,7 +100,8 @@ jq -n \
     specialty: $spec,
     startedAt: $now,
     lastHeartbeat: $now,
-    status: "active"
+    status: "active",
+    host: $host
   }' > "$TMP" \
   && mv "$TMP" "$SESSION_DIR/manifest.json" \
   || { rm -f "$TMP"; exit 1; }
@@ -117,7 +123,6 @@ if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
 fi
 
 # Start inbox watcher in background — verify it actually started
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 WATCHER_SCRIPT="$SCRIPT_DIR/inbox-watcher.sh"
 if [ -f "$WATCHER_SCRIPT" ]; then
   BRIDGE_DIR="$BRIDGE_DIR" bash "$WATCHER_SCRIPT" "$SESSION_ID" "$PROJECT_NAME" >/dev/null 2>&1 &

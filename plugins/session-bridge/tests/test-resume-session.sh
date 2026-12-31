@@ -69,6 +69,31 @@ sleep 2
 NEW_HB_PID=$(cat "$PID_FILE" 2>/dev/null || echo "")
 [ -n "$NEW_HB_PID" ] && kill "$NEW_HB_PID" 2>/dev/null || true
 
+# --- Test H1-H3: resume records the host only when it is known ---
+echo ""
+echo "Test H1-H3: host field on resume"
+edit_manifest() {
+  local tmp
+  tmp=$(mktemp "$MANIFEST.XXXXXX")
+  jq "$1" "$MANIFEST" > "$tmp" && mv "$tmp" "$MANIFEST"
+}
+resume_with_host() {
+  env "$@" BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$PROJECT_A" bash "$RESUME" >/dev/null
+}
+edit_manifest '.host = "unknown"'
+resume_with_host BRIDGE_HOST=devin
+assert_json_field "hook-set BRIDGE_HOST records devin" "$MANIFEST" '.host' "devin"
+edit_manifest '.host = "codex"'
+resume_with_host -u BRIDGE_HOST
+assert_json_field "unset BRIDGE_HOST keeps recorded host" "$MANIFEST" '.host' "codex"
+edit_manifest 'del(.host)'
+resume_with_host -u BRIDGE_HOST
+assert_json_field "pre-0.4 manifest gains no host key" "$MANIFEST" 'has("host")' "false"
+sleep 1
+for PIDF in "$(dirname "$MANIFEST")"/{watcher,heartbeat-daemon}.pid; do
+  [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null || true
+done
+
 # --- Test 5: resume errors loudly if session dir is gone ---
 echo ""
 echo "Test 5: resume errors loudly when session was removed"

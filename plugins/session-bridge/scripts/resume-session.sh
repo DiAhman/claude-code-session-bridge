@@ -48,8 +48,12 @@ EOF
   exit 1
 fi
 
-# Update manifest: flip status → active, refresh heartbeat field, apply role updates if changed
+# Update manifest: flip status → active, refresh heartbeat field, apply role updates if changed.
+# host is only written when known: a rejoin from the agent's own shell has no
+# BRIDGE_HOST and must not overwrite what the SessionStart hook recorded.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/host.sh
+source "$SCRIPT_DIR/lib/host.sh"
 SAVED_ROLE=$(jq -r '.role // ""' "$BRIDGE_ROLE_FILE")
 SAVED_SPEC=$(jq -r '.specialty // ""' "$BRIDGE_ROLE_FILE")
 SAVED_NAME=$(jq -r '.name // ""' "$BRIDGE_ROLE_FILE")
@@ -61,7 +65,8 @@ jq --arg hb "$NOW" \
    --arg role "$SAVED_ROLE" \
    --arg spec "$SAVED_SPEC" \
    --arg name "$SAVED_NAME" \
-   '.lastHeartbeat = $hb | .status = $status | .role = (if $role == "" then .role else $role end) | .specialty = (if $spec == "" then .specialty else $spec end) | .projectName = (if $name == "" then .projectName else $name end)' \
+   --arg host "$(bridge_host_recorded)" \
+   '.lastHeartbeat = $hb | .status = $status | .role = (if $role == "" then .role else $role end) | .specialty = (if $spec == "" then .specialty else $spec end) | .projectName = (if $name == "" then .projectName else $name end) | if $host == "unknown" then . else .host = $host end' \
    "$MANIFEST" > "$TMP" && mv "$TMP" "$MANIFEST" || { rm -f "$TMP"; exit 1; }
 
 # Restart inbox-watcher if dead

@@ -137,4 +137,25 @@ fi
 HB_PID_ST1=$(cat "$BRIDGE_DIR/projects/test-suite/sessions/$SID_ST1/heartbeat-daemon.pid" 2>/dev/null || echo "")
 [ -n "$HB_PID_ST1" ] && kill "$HB_PID_ST1" 2>/dev/null || true
 
+
+# --- Test H1-H3: manifest records the host the session runs on ---
+echo ""
+echo "Test H1-H3: host field recorded from BRIDGE_HOST"
+join_for_host() {
+  local dir="$TEST_TMPDIR/$1"; shift
+  mkdir -p "$dir"
+  env "$@" BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$dir" bash "$JOIN" "test-suite"
+}
+SID_H1=$(join_for_host host-codex BRIDGE_HOST=codex)
+assert_json_field "host is codex" "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H1/manifest.json" '.host' "codex"
+SID_H2=$(join_for_host host-unset -u BRIDGE_HOST)
+assert_json_field "host is unknown when BRIDGE_HOST unset" "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H2/manifest.json" '.host' "unknown"
+SID_H3=$(join_for_host host-bogus BRIDGE_HOST=bogus)
+assert_json_field "host is unknown for unrecognized BRIDGE_HOST" "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H3/manifest.json" '.host' "unknown"
+for SID_H in "$SID_H1" "$SID_H2" "$SID_H3"; do
+  for PIDF in "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H"/{watcher,heartbeat-daemon}.pid; do
+    [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null || true
+  done
+done
+
 print_results

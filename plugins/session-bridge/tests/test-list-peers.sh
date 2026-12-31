@@ -124,6 +124,13 @@ assert_contains "displays offline" "offline" "$OUTPUT"
 # --- Test LP-S2: stale status detected via lib (no heartbeat file + status=active) ---
 echo ""
 echo "Test LP-S2: stale status detected when status=active but no heartbeat file"
+# Stop B's daemon first (status is still offline, so its EXIT trap leaves it
+# alone); a live one can rewrite the heartbeat before list-peers reads it.
+HB_PID_B=$(cat "$V2_BRIDGE/projects/peers-proj/sessions/$V2_SID_B/heartbeat-daemon.pid" 2>/dev/null || echo "")
+if [ -n "$HB_PID_B" ]; then
+  kill "$HB_PID_B" 2>/dev/null || true
+  while kill -0 "$HB_PID_B" 2>/dev/null; do sleep 0.05; done
+fi
 # Flip back to active, but no heartbeat file
 TMP=$(mktemp "$V2_BRIDGE/projects/peers-proj/sessions/$V2_SID_B/manifest.XXXXXX")
 jq '.status = "active"' "$TARGET_MANIFEST" > "$TMP" && mv "$TMP" "$TARGET_MANIFEST"
@@ -131,6 +138,19 @@ rm -f "$V2_BRIDGE/projects/peers-proj/sessions/$V2_SID_B/heartbeat"
 rm -f "$V2_BRIDGE/projects/peers-proj/sessions/$V2_SID_B/heartbeat-daemon.pid"
 OUTPUT=$(BRIDGE_DIR="$V2_BRIDGE" bash "$LIST_PEERS" --project "peers-proj")
 assert_contains "displays stale" "stale" "$OUTPUT"
+
+# --- Test LP-H1: HOST column in the project-scoped table ---
+echo ""
+echo "Test LP-H1: HOST column shows the recorded host, or unknown"
+TMP=$(mktemp "$TARGET_MANIFEST.XXXXXX")
+jq '.host = "codex"' "$TARGET_MANIFEST" > "$TMP" && mv "$TMP" "$TARGET_MANIFEST"
+MANIFEST_A="$V2_BRIDGE/projects/peers-proj/sessions/$V2_SID_A/manifest.json"
+TMP=$(mktemp "$MANIFEST_A.XXXXXX")
+jq 'del(.host)' "$MANIFEST_A" > "$TMP" && mv "$TMP" "$MANIFEST_A"
+OUTPUT=$(BRIDGE_DIR="$V2_BRIDGE" bash "$LIST_PEERS" --project "peers-proj")
+assert_contains "header has HOST after ROLE" "ROLE  *HOST  *STATUS" "$OUTPUT"
+assert_contains "row shows codex" "specialist  *codex " "$(echo "$OUTPUT" | grep -- "$V2_SID_B")"
+assert_contains "row without host shows unknown" "orchestrator  *unknown " "$(echo "$OUTPUT" | grep -- "$V2_SID_A")"
 
 kill_watchers "$V2_BRIDGE"
 rm -rf "$V2_TMPDIR"

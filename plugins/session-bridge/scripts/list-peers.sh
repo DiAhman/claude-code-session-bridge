@@ -31,14 +31,15 @@ for PROJ_JSON in "$BRIDGE_DIR"/projects/*/project.json; do
   PROJ_SESSIONS_DIR="$(dirname "$PROJ_JSON")/sessions"
   echo ""
   echo "Project: $PROJ_NAME"
-  printf "  %-10s %-20s %-12s %-20s %s\n" "SESSION" "NAME" "ROLE" "STATUS" "SPECIALTY"
-  printf "  %-10s %-20s %-12s %-20s %s\n" "-------" "----" "----" "------" "---------"
+  printf "  %-10s %-20s %-12s %-12s %-20s %s\n" "SESSION" "NAME" "ROLE" "HOST" "STATUS" "SPECIALTY"
+  printf "  %-10s %-20s %-12s %-12s %-20s %s\n" "-------" "----" "----" "----" "------" "---------"
 
   for MANIFEST in "$PROJ_SESSIONS_DIR"/*/manifest.json; do
     [ -f "$MANIFEST" ] || continue
     SID=$(jq -r '.sessionId' "$MANIFEST")
     PNAME=$(jq -r '.projectName' "$MANIFEST")
     ROLE=$(jq -r '.role // ""' "$MANIFEST")
+    HOST=$(jq -r '.host // "unknown"' "$MANIFEST")
     SPEC=$(jq -r '.specialty // ""' "$MANIFEST")
     MANIFEST_STATUS=$(jq -r '.status // "active"' "$MANIFEST")
     LIFECYCLE=$(jq -r '.lifecycle // "normal"' "$MANIFEST")
@@ -73,7 +74,7 @@ for PROJ_JSON in "$BRIDGE_DIR"/projects/*/project.json; do
       DISPLAY_STATUS="$STATUS"
     fi
 
-    printf "  %-10s %-20s %-12s %-20s %s\n" "$SID" "$PNAME" "$ROLE" "$DISPLAY_STATUS" "$SPEC"
+    printf "  %-10s %-20s %-12s %-12s %-20s %s\n" "$SID" "$PNAME" "$ROLE" "$HOST" "$DISPLAY_STATUS" "$SPEC"
     FOUND=$((FOUND + 1))
   done
 done
