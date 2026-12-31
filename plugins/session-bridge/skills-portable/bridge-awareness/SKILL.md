@@ -836,7 +836,7 @@ List all sessions in your project:
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/list-peers.sh" --project "$PROJECT_ID"
 ```
 
-This shows session ID, project name, role, status, and specialty for each peer.
+This shows session ID, project name, role, host (`claude-code`, `codex`, `devin`, or `unknown`), status, and specialty for each peer.
 
 ---
 

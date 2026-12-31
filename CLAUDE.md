@@ -6,13 +6,20 @@ Fork of `PatilShreyas/claude-code-session-bridge` — peer-to-peer communication
 
 ```
 plugins/session-bridge/
-  .claude-plugin/plugin.json     # Plugin manifest (currently v0.3.0)
+  .claude-plugin/plugin.json     # Claude Code manifest (currently v0.3.4)
+  .codex-plugin/plugin.json      # Codex manifest → hooks/codex-hooks.json, skills-portable/
+  .devin-plugin/plugin.json      # Devin manifest → hooks/devin-hooks.json only (exclusive)
   commands/bridge.md             # /bridge command definition
-  hooks/hooks.json               # SessionStart, UserPromptSubmit, PostToolUse, PreCompact, Stop, SessionEnd hooks
+  hooks/hooks.json               # Claude Code: SessionStart, UserPromptSubmit, PostToolUse, PreCompact, Stop, SessionEnd
+  hooks/codex-hooks.json         # Codex hooks (same events)
+  hooks/devin-hooks.json         # Devin hooks (same events + PostCompaction)
   skills/bridge-awareness/SKILL.md  # Agent behavior skill
-  scripts/                       # Core bash scripts (25 scripts + lib/stale-check.sh, lib/path-resolve.sh, lib/find-open-conversation.sh)
-  tests/                         # Test suite (~36 test files, ~645 tests)
+  skills-portable/               # Generated skills for Codex (bridge-awareness + bridge)
+  scripts/                       # Core bash scripts (24 scripts + lib/host.sh, lib/stale-check.sh, lib/path-resolve.sh, lib/find-open-conversation.sh)
+  tests/                         # Test suite (~47 test files, ~1200 tests)
   test.sh                        # Test runner
+.agents/plugins/marketplace.json     # Codex local marketplace (repo root)
+scripts/dev/build-portable-skills.sh # Regenerates skills-portable/ (repo root)
 ```
 
 ## Versioning
@@ -23,7 +30,7 @@ Semantic versioning: `0.MINOR.PATCH`. Currently on `0.3.x`.
 - **Minor bump** (`0.2.x → 0.3.0`): breaking protocol changes, new message types that break backward compat
 - **Do NOT bump major** until user says so
 
-Version lives in `plugins/session-bridge/.claude-plugin/plugin.json`. Bump it on every commit that changes runtime behavior (scripts, hooks, commands, skill). Don't bump for test-only or doc-only changes.
+Version lives in `plugins/session-bridge/.claude-plugin/plugin.json`; the Codex and Devin manifests must carry the same value (tested). Bump it on every commit that changes runtime behavior (scripts, hooks, commands, skill). Don't bump for test-only or doc-only changes.
 
 ## Development
 
@@ -99,6 +106,20 @@ The bidirectional, project-scoped, autonomous multi-session orchestration system
 - **PreCompact emission reshape**: `check-inbox.sh --summary-only` now emits the summary as bare stdout text instead of a `{continue, suppressOutput, systemMessage}` JSON envelope. Per v0.3.3 Task 1's decompiled Claude Code v2.1.211 investigation, PreCompact's hook executor uses raw stdout as literal compaction instructions — the JSON envelope was reaching the model AS instructions, not as displayed context. Bare-text emission gets the summary content to the model in its intended shape.
 - **SKILL.md wake-from-cold subsection** updated to reflect v0.3.3's automated SessionStart `--drain` + `bridge-listen.sh` pending-guard, and to document the `BRIDGE_STANDBY_IGNORE_PENDING=1` escape hatch. The old text told agents to look for a `pending: N` count from `--summary-only` and manually invoke `check-inbox.sh` — that described the pre-v0.3.3 mode.
 - **Test-hygiene**: `test.sh` exports `HEARTBEAT_INTERVAL=1` globally. The plan document's "reduces suite runtime by 30-60s" premise was empirically falsified (measured: full-suite runtime 2m57s → 2m58s, within noise, because test files fire-and-forget the detached daemon). Real observed benefits are (a) orphaned heartbeat-daemon lifetime bounded from up to 60s to ~1s after a test's tmpdir cleanup fires, bounding memory/process pressure under suite load, and (b) ~1s speedup on daemon-heavy tests like `test-send-message.sh` from tighter `ensure_producer_alive` startup overhead. `test-heartbeat-on-traffic.sh`'s per-invocation `HEARTBEAT_INTERVAL=60` override still takes precedence via env-var-before-command shell semantics.
+
+### v0.4.0 — agent-agnostic hosts (in progress)
+
+One bash + jq runtime for Claude Code, Codex CLI and Devin CLI; wire protocol unchanged (2.0). Spec: `docs/superpowers/specs/2026-12-30-v0.4.0-agent-agnostic-hosts-design.md`. Probe evidence: `docs/superpowers/specs/2026-12-30-v0.4.0-phase0-findings.md`. See README "Hosts" for install, trust and sandbox setup.
+
+- **Host selection**: every hook command sets `BRIDGE_HOST`; `scripts/lib/host.sh` (`bridge_host`, `emit_context`, `emit_stop_block`, `emit_summary`) shapes output per host. Unset means `claude-code`. Manifests record an additive `host` field, shown in the `HOST` column of `/bridge peers` (`unknown` when unrecorded).
+- **Stop output**: Codex and Devin get the full message text in `reason` and no `hookSpecificOutput` (Codex rejects the whole output if it is present; Devin drops `additionalContext` on Stop). Claude Code's shape is unchanged.
+- **Compaction summary**: Claude Code — `PreCompact` stdout is treated as compaction instructions, and `SessionStart(compact)` clears the compacting flag. Codex — `SessionStart` `source=compact` delivers the summary as context. Devin — neither `PreCompact` nor `PostCompaction` text reaches the model and `SessionStart` doesn't fire after `/compact`, so `PostCompaction` sets a marker (`check-inbox.sh --mark-post-compact`) and the next `UserPromptSubmit`/`PostToolUse` injects the summary once (deferred re-injection).
+- **`Bridge scripts: "<path>"`**: `${CLAUDE_PLUGIN_ROOT}` is empty or unsubstituted in the model's context on Codex and Devin, so every `SessionStart` `--drain` there injects this line (plus any drain output), as do summaries. SKILL.md's "Script paths" paragraph tells agents to use it. Claude Code output is unchanged.
+- **Skills**: Codex loads `skills-portable/` (bridge-awareness plus a generated `bridge` skill). Regenerate after editing SKILL.md or `commands/bridge.md`: `bash scripts/dev/build-portable-skills.sh plugins/session-bridge/skills-portable`. Devin loads the default `skills/` (bridge-awareness only).
+- **Liveness hardening**: `heartbeat-daemon.sh` writes a daemon-owned `heartbeat-daemon.tick`; a fresh tick counts as a live producer even when its PID is invisible (sandbox PID namespace). `close-session.sh` and `remove-session.sh` only kill a PID that is running the expected program for that session.
+- **Message newlines**: injected bridge context contains real newlines, not literal `\n`, so reply commands are copyable.
+- **Test runner**: `test.sh` reports failing or crashing files instead of aborting silently. `BRIDGE_TEST_DIR` overrides the test directory.
+- **Known gaps**: auto-join reports via `systemMessage`, which reaches the terminal but not the model on Claude Code. The Devin `/bridge` portable skill is pending live verification. `bridge-listen.sh` can still outlive `close-session.sh`.
 
 ### v2 Backward Compatibility
 

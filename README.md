@@ -11,6 +11,7 @@
   <p align="center">
     <a href="#how-it-works">How It Works</a> &middot;
     <a href="#getting-started">Getting Started</a> &middot;
+    <a href="#hosts">Hosts</a> &middot;
     <a href="#orchestration">Orchestration</a> &middot;
     <a href="#commands">Commands</a> &middot;
     <a href="#under-the-hood">Under the Hood</a> &middot;
@@ -152,6 +153,119 @@ Back in Terminal 1, just talk naturally:
 ```
 
 The orchestrator matches issues to specialists by specialty, sends task assignments, and tracks progress. Specialists wake up, do the work, and report back. You can walk away.
+
+---
+
+## Hosts
+
+The same plugin directory and scripts run on Claude Code, Codex CLI and Devin CLI, and sessions on different hosts can join one project. Each host has its own manifest and hook file. Codex and Devin support is new; it was probed with Codex CLI 0.180.0 and Devin CLI 3000.18.13.
+
+| | Claude Code | Codex CLI | Devin CLI |
+|---|---|---|---|
+| Install | marketplace or symlink | `codex plugin marketplace add <repo>`, then `codex plugin add session-bridge@session-bridge` | `devin plugins install --local <repo>/plugins/session-bridge` |
+| Hook file (in `plugins/session-bridge/`) | `hooks/hooks.json` | `hooks/codex-hooks.json` | `hooks/devin-hooks.json` |
+| Trust | no per-hook review | project trust, plus `/hooks` review on install and after updates | trust prompt at install; trust each workspace once |
+| Compaction summary | `PreCompact` output is used as compaction instructions; `SessionStart` (`compact`) clears the compacting flag | `SessionStart` with `source: compact` adds it to context | deferred re-injection: `PostCompaction` sets a marker, and the next `UserPromptSubmit` or `PostToolUse` adds the summary once |
+| Skills | `bridge-awareness`, plus `commands/bridge.md` | `skills-portable/` (`bridge-awareness` and `bridge`) | `skills/` (`bridge-awareness` only) |
+| Known gaps | auto-join messages do not reach the model | interactive TUI and sandbox setup not fully verified | no verified `/bridge` skill; adapter not yet verified live |
+
+On Devin, neither `PreCompact` nor `PostCompaction` text reaches the model, and `SessionStart` does not fire after `/compact`. That is why the summary arrives one hook later there.
+
+On Codex and Devin, `${CLAUDE_PLUGIN_ROOT}` is empty or unsubstituted in the model's context. Every `SessionStart` therefore adds a `Bridge scripts: "<path>"` line, and the `bridge-awareness` skill tells the agent to use that path.
+
+### Before you install on Codex or Devin
+
+> **The install is machine-wide.** A Codex or Devin plugin affects every session on the machine, including sessions that are already running, from their next hook on. A running bridge member picks up the new scripts without a restart.
+
+Codex and Devin install a **copy** of the plugin. Pulling new commits does not change it until you reinstall.
+
+### Claude Code
+
+Use the marketplace settings shown in [Getting Started](#getting-started), or, from inside Claude Code:
+
+```
+/plugin marketplace add <repo>
+/plugin install session-bridge@session-bridge
+```
+
+For a symlinked checkout, see [Developing Against a Local Checkout](#developing-against-a-local-checkout).
+
+### Codex CLI
+
+```bash
+codex plugin marketplace add <repo>          # reads <repo>/.agents/plugins/marketplace.json
+codex plugin add session-bridge@session-bridge
+```
+
+Then start `codex`, run `/hooks`, and review and trust the bridge hooks.
+
+- **Repeat the `/hooks` review after every plugin update.** Per the Codex docs, a changed bundled script needs a new review even if the hook definition is the same. Codex skips unreviewed hooks, and skipped hooks mean **no message delivery**.
+- To update, remove the plugin (`codex plugin remove session-bridge@session-bridge`), add it again, then review `/hooks`.
+
+#### Sandbox: the model must be able to write the bridge directory
+
+Hooks can deliver a message even when the model's shell cannot write to the bridge directory. In that case the reply fails, and the query is consumed without an answer.
+
+Add the bridge directory as a writable root in `~/.codex/config.toml`. Write it as an absolute path (replace `<home>` with your home directory):
+
+```toml
+[sandbox_workspace_write]
+writable_roots = ["<home>/.claude/session-bridge"]
+```
+
+This applies to the `workspace-write` sandbox, so the project must also be trusted; an untrusted directory gets a `read-only` sandbox. The alternative is `sandbox_mode = "danger-full-access"`, which removes the sandbox altogether. The `writable_roots` setup has not yet been verified end to end.
+
+#### Environment variables do not reach TUI hooks
+
+With your normal Codex home, the interactive TUI runs hooks in the shared Codex app-server daemon. Variables you export in your shell before running `codex`, such as `BRIDGE_DIR` or `BRIDGE_SESSION_ID`, do not reach those hooks. `codex exec` runs hooks in-process and does inherit them.
+
+### Devin CLI
+
+```bash
+devin plugins install --local <repo>/plugins/session-bridge
+```
+
+Accept the plugin trust prompt, then start `devin` in each project directory and trust the workspace once. To update, run `devin plugins remove session-bridge` and install again.
+
+The Devin manifest loads only `hooks/devin-hooks.json`. Without that restriction Devin would also load Claude Code's `hooks/hooks.json` and fire every hook twice.
+
+### Testing with isolated homes
+
+To try the Codex or Devin adapter without touching your real profile or bridge data, give the host a throwaway home and a scratch `BRIDGE_DIR`. An isolated home has no plugins, so run the install commands above inside it. It holds a **copy of your credentials**: keep it private and delete it when done. If you launch from inside another agent session, unset its `CLAUDE*` and `BRIDGE*` variables first.
+
+```bash
+# Codex: keep the home outside /tmp, where Codex cannot create its helper binaries
+export CODEX_HOME=~/bridge-test/codex-home
+mkdir -m 700 -p "$CODEX_HOME"
+install -m 600 ~/.codex/auth.json "$CODEX_HOME/auth.json"
+# run the two `codex plugin` install commands. In "$CODEX_HOME/config.toml", set writable_roots
+# (see Sandbox above) to the absolute path of ~/bridge-test/bridge. Then, from a scratch project:
+BRIDGE_DIR=~/bridge-test/bridge codex --no-daemon     # then /hooks
+```
+
+```bash
+# Devin: also unset any XDG_{CONFIG,DATA,CACHE}_HOME variables
+H=~/bridge-test/devin-home
+B=~/bridge-test/bridge
+mkdir -m 700 -p "$H/.local/share/devin" "$H/.config/devin"
+install -m 600 ~/.local/share/devin/credentials.toml "$H/.local/share/devin/credentials.toml"
+HOME="$H" devin plugins install --local <repo>/plugins/session-bridge
+# from a scratch project:
+HOME="$H" BRIDGE_DIR="$B" devin --process-model in-process
+```
+
+Trust the scratch project when the host asks.
+
+### Seeing who runs where
+
+`/bridge peers` shows a `HOST` column for project sessions: `claude-code`, `codex`, `devin`, or `unknown` for sessions registered without a recorded host.
+
+### Known gaps
+
+- **All hosts:** auto-join reports success and failure through `systemMessage`. On Claude Code that reaches the terminal but not the model; on Codex and Devin it is unverified.
+- **All hosts:** `bridge-listen.sh` can outlive `close-session.sh`: it re-arms after its file watcher is killed. A host that does not stop background tasks at session end can leave a listener running for an `offline` session.
+- **Codex:** delivery at cold start and at the `Stop` boundary was verified with `codex exec`. Interactive TUI checks and the `writable_roots` setup are still open.
+- **Devin:** the portable `/bridge` skill is pending live verification, so only `bridge-awareness` is loaded. The adapter as a whole has not yet had a live end-to-end run.
 
 ---
 
