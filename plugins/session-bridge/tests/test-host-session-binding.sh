@@ -171,4 +171,21 @@ for H in "" claude-code; do
   assert_eq "$L: close stdout empty" "" "$OUT"
 done
 
+echo ""
+echo "Test: a model-run join on Codex binds the joining thread (CODEX_THREAD_ID)"
+# join_in <dir> <env...> — project-join.sh from a model shell; prints the manifest's hostSessionId.
+join_in() {
+  local D="$TEST_TMPDIR/$1"; shift
+  mkdir -p "$D"
+  local S
+  S=$(env -u BRIDGE_HOST -u CODEX_THREAD_ID -u DEVIN_TRACEPARENT -u CHISEL_SESSION_DB -u CLAUDECODE "$@" \
+    BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$D" bash "$JOIN" "$PROJECT_NAME" --role specialist --name "$(basename "$D")" </dev/null)
+  jq -r '.hostSessionId // "none"' "$BRIDGE_DIR/projects/$PROJECT_NAME/sessions/$S/manifest.json"
+  BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$D" bash "$CLOSE" </dev/null >/dev/null 2>&1 || true
+}
+assert_eq "codex model shell: owner is CODEX_THREAD_ID" "thr-1" "$(join_in j1 CODEX_THREAD_ID=thr-1)"
+assert_eq "no host marker: no owner" "none" "$(join_in j2)"
+assert_eq "claude-code hook (BRIDGE_HOST set): no owner" "none" "$(join_in j3 BRIDGE_HOST=claude-code CODEX_THREAD_ID=thr-3)"
+assert_eq "devin model shell: no owner (no thread id marker)" "none" "$(join_in j4 DEVIN_TRACEPARENT=x)"
+
 print_results

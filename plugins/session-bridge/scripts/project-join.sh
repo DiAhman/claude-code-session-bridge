@@ -82,16 +82,24 @@ SESSION_DIR="$PROJECT_PATH/sessions/$SESSION_ID"
 mkdir -p "$SESSION_DIR/inbox" "$SESSION_DIR/outbox"
 
 NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+HOST_RECORDED=$(bridge_host_recorded)
+# A join the Codex model runs itself happens in thread $CODEX_THREAD_ID (the
+# hooks' session_id): record it as the owner so another thread's SessionEnd in
+# this cwd cannot close the session before the next SessionStart binds it
+# (lib/host-session.sh). Absent on other hosts; the key is then not written.
+HOST_SESSION_ID=""
+[ "$HOST_RECORDED" = codex ] && HOST_SESSION_ID="${CODEX_THREAD_ID:-}"
 TMP=$(mktemp "$SESSION_DIR/manifest.XXXXXX")
 jq -n \
   --arg sid "$SESSION_ID" \
+  --arg hsid "$HOST_SESSION_ID" \
   --arg pid "$PROJECT_NAME" \
   --arg pname "$SESSION_NAME" \
   --arg ppath "$PROJECT_DIR" \
   --arg role "$ROLE" \
   --arg spec "$SPECIALTY" \
   --arg now "$NOW" \
-  --arg host "$(bridge_host_recorded)" \
+  --arg host "$HOST_RECORDED" \
   '{
     sessionId: $sid,
     projectId: $pid,
@@ -103,7 +111,7 @@ jq -n \
     lastHeartbeat: $now,
     status: "active",
     host: $host
-  }' > "$TMP" \
+  } + (if $hsid == "" then {} else {hostSessionId: $hsid} end)' > "$TMP" \
   && mv "$TMP" "$SESSION_DIR/manifest.json" \
   || { rm -f "$TMP"; exit 1; }
 
