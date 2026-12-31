@@ -25,6 +25,10 @@
 #   ensure_watcher_alive <session-dir> <session-id> <project-id> [--host-view]
 #                                            → relaunch inbox-watcher.sh if none runs for
 #                                              this session (same lock and detach rules)
+#   producer_pids <regex> <anchor> [anchor2] → PIDs running that program with the
+#                                              anchor(s) as literal arguments
+#   Both ensure_* helpers wait at most 3s for their lock and skip the spawn on
+#   timeout (_bridge_lock); without flock they spawn unlocked.
 
 get_heartbeat_age() {
   local HB_FILE="$1"
@@ -142,14 +146,32 @@ set_lifecycle() {
 # that program with the anchor(s) as literal arguments. For --host-view callers,
 # who see sandboxed processes too, so a pid file is not needed to find them.
 _producer_running() {
+  [ -n "$(producer_pids "$@")" ]
+}
+
+# producer_pids <regex> <anchor> [<anchor2>] — print the PIDs that run that
+# program with the anchor(s) as literal arguments, one per line. Empty anchors
+# match nothing, so a caller with an unset session dir cannot list every daemon.
+producer_pids() {
   local RE="$1" A1="$2" A2="${3:-}" P
-  command -v pgrep >/dev/null 2>&1 || return 1
+  [ -n "$A1" ] || return 0
+  command -v pgrep >/dev/null 2>&1 || return 0
   for P in $(pgrep -f "$RE" 2>/dev/null || true); do
     is_producer_alive "$P" "$RE" "$A1" || continue
     [ -z "$A2" ] || is_producer_alive "$P" "$RE" "$A2" || continue
-    return 0
+    echo "$P"
   done
-  return 1
+  return 0
+}
+
+# _bridge_lock <fd> — take an exclusive lock on <fd>, waiting at most 3s.
+# Returns 1 on timeout: the caller skips the spawn rather than racing the
+# holder. Without flock (stock macOS) it returns 0 unlocked, the behaviour
+# these helpers had before the lock existed; check-inbox.sh's self-heal does
+# not call them at all without flock, since it runs on every hook.
+_bridge_lock() {
+  command -v flock >/dev/null 2>&1 || return 0
+  flock -w 3 -x "$1"
 }
 
 ensure_producer_alive() {
@@ -189,7 +211,7 @@ ensure_producer_alive() {
   # the race blocks on flock, then re-checks under the lock and finds the
   # winner's daemon already alive, so it never spawns a duplicate.
   (
-    flock -x 200
+    _bridge_lock 200 || exit 1
 
     # Re-check under the lock — another caller may have already spawned
     # while we were waiting on the lock.
@@ -259,7 +281,7 @@ ensure_watcher_alive() {
 
   # Same spawn-at-most-one rule as ensure_producer_alive: flock, re-check, spawn.
   (
-    flock -x 201
+    _bridge_lock 201 || exit 1
 
     local RECHECK_PID=""
     [ -f "$PID_FILE" ] && RECHECK_PID=$(cat "$PID_FILE" 2>/dev/null)

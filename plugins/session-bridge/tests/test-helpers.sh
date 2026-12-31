@@ -107,3 +107,19 @@ setup_project_session() {
   printf '%s' "0" > "$SDIR/heartbeat-daemon.pid" || return 1
   echo "$SDIR"
 }
+
+# kill_pidfile_if_ours <pidfile> <dir> — kill the PID in <pidfile> only if that
+# process belongs to this test: its command line or environment (BRIDGE_DIR for
+# inbox-watcher, whose arguments carry no path) contains <dir>. A pid file can
+# hold a reused PID, or one from another PID namespace.
+kill_pidfile_if_ours() {
+  local F="$1" DIR="$2" P
+  [ -n "$DIR" ] && [ -d "$DIR" ] && [ -f "$F" ] || return 0
+  P=$(cat "$F" 2>/dev/null || true)
+  [[ "$P" =~ ^[0-9]+$ ]] && [ "$P" -gt 1 ] || return 0
+  if { tr '\0' '\n' < "/proc/$P/cmdline"; tr '\0' '\n' < "/proc/$P/environ"; } 2>/dev/null \
+      | grep -qF -- "$DIR"; then
+    kill "$P" 2>/dev/null || true
+  fi
+  return 0
+}

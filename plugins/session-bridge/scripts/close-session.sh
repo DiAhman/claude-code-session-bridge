@@ -60,6 +60,12 @@ if [ -f "$HB_PID_FILE" ]; then
   fi
 fi
 
+# Step 2b: any other heartbeat-daemon for this session dir (anchored on it as
+# a literal argument). A duplicate left by a spawn race has no pid file.
+for HB_DUP in $(producer_pids 'heartbeat-daemon\.sh' "$SESSION_DIR"); do
+  kill "$HB_DUP" 2>/dev/null || true
+done
+
 # Step 3: kill inbox-watcher
 WATCHER_PID_FILE="$SESSION_DIR/watcher.pid"
 if [ -f "$WATCHER_PID_FILE" ]; then

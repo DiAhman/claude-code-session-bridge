@@ -165,6 +165,8 @@ SD_H4="$BRIDGE_DIR/projects/test-suite/sessions/$SID_H4"
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SD_H4/heartbeat-daemon.pid" ] && break; sleep 0.2; done
 W_PID=$(cat "$SD_H4/watcher.pid" 2>/dev/null || echo "")
 HB_PID=$(cat "$SD_H4/heartbeat-daemon.pid" 2>/dev/null || echo "")
+assert_eq "join: watcher pid recorded" "yes" "$([ -n "$W_PID" ] && echo yes || echo no)"
+assert_eq "join: heartbeat pid recorded" "yes" "$([ -n "$HB_PID" ] && echo yes || echo no)"
 assert_eq "join: watcher is a session leader" "$W_PID" "$(sid_of "$W_PID")"
 assert_eq "join: heartbeat-daemon is a session leader" "$HB_PID" "$(sid_of "$HB_PID")"
 # resume-session restarts dead daemons the same way
@@ -175,12 +177,14 @@ BRIDGE_DIR="$BRIDGE_DIR" PROJECT_DIR="$TEST_TMPDIR/host-marker" bash "$RESUME" >
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SD_H4/heartbeat-daemon.pid" ] && break; sleep 0.2; done
 W_PID=$(cat "$SD_H4/watcher.pid" 2>/dev/null || echo "")
 HB_PID=$(cat "$SD_H4/heartbeat-daemon.pid" 2>/dev/null || echo "")
+assert_eq "resume: watcher pid recorded" "yes" "$([ -n "$W_PID" ] && echo yes || echo no)"
+assert_eq "resume: heartbeat pid recorded" "yes" "$([ -n "$HB_PID" ] && echo yes || echo no)"
 assert_eq "resume: watcher is a session leader" "$W_PID" "$(sid_of "$W_PID")"
 assert_eq "resume: heartbeat-daemon is a session leader" "$HB_PID" "$(sid_of "$HB_PID")"
 
 for SID_H in "$SID_H1" "$SID_H2" "$SID_H3" "$SID_H4"; do
   for PIDF in "$BRIDGE_DIR/projects/test-suite/sessions/$SID_H"/{watcher,heartbeat-daemon}.pid; do
-    [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null || true
+    kill_pidfile_if_ours "$PIDF" "$TEST_TMPDIR"
   done
 done
 

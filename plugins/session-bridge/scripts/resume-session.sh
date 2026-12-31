@@ -75,26 +75,10 @@ jq --arg hb "$NOW" \
 source "$SCRIPT_DIR/lib/stale-check.sh"
 ensure_watcher_alive "$SESSION_DIR" "$SESSION_ID" "$PROJECT_NAME" || true
 
-# Daemons go into their own session (as in ensure_producer_alive): a host that
-# kills the caller's session or process group when a command returns (Codex
-# unified exec) must not take them along. macOS has no setsid; nohup alone there.
-DETACH=(nohup)
-command -v setsid >/dev/null 2>&1 && DETACH=(setsid nohup)
-
-# Restart heartbeat-daemon if dead
-HEARTBEAT_SCRIPT="$SCRIPT_DIR/heartbeat-daemon.sh"
-HB_PID_FILE="$SESSION_DIR/heartbeat-daemon.pid"
-NEED_HEARTBEAT=true
-if [ -f "$HB_PID_FILE" ]; then
-  OLD_HB_PID=$(cat "$HB_PID_FILE" 2>/dev/null || echo "")
-  [ -n "$OLD_HB_PID" ] && kill -0 "$OLD_HB_PID" 2>/dev/null && NEED_HEARTBEAT=false
-fi
-if [ "$NEED_HEARTBEAT" = true ] && [ -f "$HEARTBEAT_SCRIPT" ]; then
-  "${DETACH[@]}" bash "$HEARTBEAT_SCRIPT" "$SESSION_DIR" </dev/null >/dev/null 2>&1 &
-  HB_PID=$!
-  sleep 0.1
-  kill -0 "$HB_PID" 2>/dev/null && disown "$HB_PID" 2>/dev/null || true
-fi
+# Restart heartbeat-daemon if dead. Same lock as check-inbox.sh's self-heal:
+# Claude Code runs SessionStart hooks in parallel, so auto-join (→ here) races
+# check-inbox.sh --drain, and an unlocked spawn here could add a second daemon.
+ensure_producer_alive "$SESSION_DIR" --host-view || true
 
 # Emit the SID for auto-join.sh
 echo -n "$SESSION_ID"

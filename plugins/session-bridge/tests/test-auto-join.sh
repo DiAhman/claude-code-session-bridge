@@ -85,7 +85,7 @@ for H in - claude-code codex devin; do
 done
 # failure notices take the same route
 for PIDF in "$BRIDGE_DIR"/projects/*/sessions/*/{watcher,heartbeat-daemon}.pid; do
-  [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null || true
+  kill_pidfile_if_ours "$PIDF" "$TEST_TMPDIR"
 done
 rm -rf "$BRIDGE_DIR/projects/auto-test-3"
 EXPECT_FAIL_CC=$(jq -n --arg msg "=== BRIDGE AUTO-JOIN FAILED ===\\nProject 'auto-test-3' no longer exists.\\nRun: /bridge project create auto-test-3\\n=== END BRIDGE ===" \

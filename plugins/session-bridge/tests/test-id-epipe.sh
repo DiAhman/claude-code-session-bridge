@@ -13,7 +13,7 @@ S="$PLUGIN_DIR/scripts"
 TEST_TMPDIR=$(mktemp -d)
 cleanup() {
   for PIDF in "$TEST_TMPDIR"/bridge/projects/*/sessions/*/{watcher,heartbeat-daemon}.pid; do
-    [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null || true
+    kill_pidfile_if_ours "$PIDF" "$TEST_TMPDIR"
   done
   rm -rf "$TEST_TMPDIR"
 }
