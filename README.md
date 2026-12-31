@@ -5,8 +5,8 @@
   </p>
   <p align="center">
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-    <img src="https://img.shields.io/badge/tests-1380%20passing-brightgreen" alt="Tests">
-    <img src="https://img.shields.io/badge/version-0.4.0-blue" alt="Version 0.4.0">
+    <img src="https://img.shields.io/badge/tests-1449%20passing-brightgreen" alt="Tests">
+    <img src="https://img.shields.io/badge/version-0.4.1-blue" alt="Version 0.4.1">
   </p>
   <p align="center">
     <a href="#how-it-works">How It Works</a> &middot;
@@ -167,18 +167,20 @@ The same plugin directory and scripts run on Claude Code, Codex CLI and Devin CL
 | Trust | no per-hook review | project trust, plus `/hooks` review on install and after updates | trust prompt at install; trust each workspace once |
 | Compaction summary | `PreCompact` output is used as compaction instructions; `SessionStart` (`compact`) clears the compacting flag | `SessionStart` with `source: compact` adds it to context | deferred re-injection: `PostCompaction` sets a marker, and the next `UserPromptSubmit` or `PostToolUse` adds the summary once |
 | Skills | `bridge-awareness`, plus `commands/bridge.md` | `skills-portable/` (`bridge-awareness` and `bridge`) | `skills/` (`bridge-awareness` only) |
-| Standby | `bridge-listen.sh` in the background; the host wakes the model when it exits | `bridge-listen.sh` in the **foreground**, as the injected `Standby (codex):` line says (the TUI does not wake the model when a background terminal exits) | `bridge-listen.sh` in a background shell; Devin wakes the model when it finishes |
+| Standby | `bridge-listen.sh` in the background; the host wakes the model when it exits | `bridge-listen.sh` in the **foreground** with a 280 s timeout, as the injected `Standby (codex):` line says; the model keeps polling the running command session until it exits (the TUI does not wake the model when a background terminal exits) | `bridge-listen.sh` in a background shell; Devin wakes the model when it finishes |
 | Producer self-heal (hooks) | heartbeat-daemon | heartbeat-daemon and inbox-watcher | heartbeat-daemon |
-| Verified live | yes | TUI: join, auto-join, `/compact`, foreground standby, quit; `writable_roots` with `codex exec` | TUI: join, auto-join, `/compact`, standby, quit; cross-host replies |
+| Verified live | yes | TUI: join, auto-join, `/compact`, foreground standby (3 messages and a timeout, no nudge), side threads, `/resume`, quit; `writable_roots` with `codex exec` | TUI: join, auto-join, `/compact`, standby, quit; cross-host replies |
 | Known gaps | auto-join messages do not reach the model | `CODEX_HOME` under `/tmp` breaks the sandbox (C-F1); the update flow is untested | autonomous replies need the bridge scripts pre-allowed (D-F2); no verified `/bridge` skill |
 
 On Devin, neither `PreCompact` nor `PostCompaction` text reaches the model, and `SessionStart` does not fire after `/compact`. That is why the summary arrives one hook later there.
 
-On Codex and Devin, `${CLAUDE_PLUGIN_ROOT}` is empty or unsubstituted in the model's context. Every `SessionStart` therefore adds a `Bridge scripts: "<path>"` line, and the `bridge-awareness` skill tells the agent to use that path. On Codex, a `Standby (codex):` line follows it, telling the agent to run the listener in the foreground.
+On Codex and Devin, `${CLAUDE_PLUGIN_ROOT}` is empty or unsubstituted in the model's context. Every `SessionStart` therefore adds a `Bridge scripts: "<path>"` line, and the `bridge-awareness` skill tells the agent to use that path. On Codex, a `Standby (codex):` line follows it. It tells the agent to run the listener in the foreground. If the shell tool returns a running session id rather than an exit code, the agent keeps waiting on that session (`write_stdin` with empty input and a long `yield_time_ms`) and does not end its turn until the listener exits. Codex's `exec_command` hands back a session id after at most 30 s, and one empty `write_stdin` poll waits at most 300 s, so the listener timeout is 280 s.
 
 **Joining on Codex or Devin.** Ask the agent to run `project-join.sh` from the injected `Bridge scripts:` path, for example: *"Join bridge project my-suite as a specialist: run project-join.sh from the Bridge scripts path in your context."* (Devin has no `/bridge` skill.) The join writes `.claude/bridge-role` in the project directory, so later starts auto-join, as on Claude Code. Auto-join on Codex and Devin was verified live; its notice reaches the model there as `SessionStart` context.
 
 **Self-heal.** Hooks run outside any sandbox, so on every host `check-inbox.sh` (prompt, tool-use and cold-start hooks) relaunches a registered session's heartbeat-daemon if it died. On Codex it also relaunches the inbox-watcher: a join the model runs inside the Codex sandbox loses both when the sandbox's PID namespace ends. The relaunch is locked, so concurrent hooks never start a duplicate.
+
+**One owner thread per session (Codex, Devin).** Several host threads can share a project directory, and so one `.claude/bridge-session`. The Codex TUI creates a thread at startup; if you `/resume` another, the startup thread ends later and fires `SessionEnd`, and `/new` leaves the old thread loaded. Hooks receive the host's thread id as `session_id`, and `SessionStart` records it in the manifest as `hostSessionId`. A model-run join on Codex records `CODEX_THREAD_ID`, which is the same id. `close-session.sh` ignores a `SessionEnd` from any other thread. A `SessionStart` only takes over the session when it has no live owner: no `hostSessionId`, status `offline` or `stale`, or a dead heartbeat producer. A thread resuming itself keeps it. Without a hook payload, as for a model-run `/bridge close`, the close works as before.
 
 **Host detection.** A session's manifest records its host from `BRIDGE_HOST` (set by the hook command lines) or, when the model runs a script itself, from variables the host sets in the model's shell (`CODEX_THREAD_ID`; `DEVIN_TRACEPARENT` or `CHISEL_SESSION_DB`; `CLAUDECODE=1`). This is for display in `/bridge peers` only; it does not change how hooks behave.
 
@@ -289,9 +291,11 @@ Trust the scratch project when the host asks.
 
 - **Claude Code:** auto-join reports success and failure through `systemMessage`, which reaches the terminal but not the model. On Codex and Devin it is `SessionStart` context and does reach the model (verified live).
 - **All hosts:** `bridge-listen.sh` can outlive `close-session.sh`: it re-arms after its file watcher is killed. A host that does not stop background tasks at session end can leave a listener running for an `offline` session.
-- **Codex:** standby works only in the foreground (the injected `Standby (codex):` line). A backgrounded listener consumes the message, and the model sees it only at the next user input.
+- **Codex:** standby works only in the foreground, with the model polling the running command session (the injected `Standby (codex):` line). A model that ends its turn while the listener runs anyway leaves the message in a finished terminal until the next user input.
+- **Codex and Devin:** if the owning thread dies without a `SessionEnd`, its heartbeat-daemon keeps the session `active`, so a new thread in the same directory does not take ownership and its quit does not close the session. `/bridge close`, `codex resume <owner-id>` or a stale heartbeat clears it. `/resume` of the owner thread inside a running TUI ends and reopens it: the session goes `offline` until the next prompt there.
 - **Codex:** a `CODEX_HOME` under `/tmp` breaks the sandbox (C-F1, see [Sandbox](#sandbox-the-model-must-be-able-to-write-the-bridge-directory)). The plugin update flow and `danger-full-access` are untested.
 - **Devin:** autonomous replies need the bridge scripts pre-allowed (D-F2, see [Devin CLI](#devin-cli)). The portable `/bridge` skill is pending live verification, so only `bridge-awareness` is loaded.
+- **Devin:** the owner-thread binding is tested only by the test suite. Devin's `SessionStart` payload carries `session_id`; its `SessionEnd` payload was not probed. Without a `session_id` there, closes work as before.
 
 ---
 
